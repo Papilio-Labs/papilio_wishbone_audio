@@ -1,6 +1,6 @@
 {
   "name": "papilio_wishbone_audio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "keywords": [
     "audio",
     "sid",
@@ -13,7 +13,7 @@
     "papilio",
     "fpga"
   ],
-  "description": "Retro sound chips for Papilio FPGA boards: SID 6581, YM2149 and POKEY with a mixer and sigma-delta DAC, played from the ESP32 over the Papilio Wishbone bus.",
+  "description": "Retro sound chips for Papilio FPGA boards: SID 6581, YM2149 and POKEY with a mixer and sigma-delta DAC, a 48 kHz PCM port and an audio capture buffer, played from the ESP32 over the Papilio Wishbone bus.",
   "repository": {
     "type": "git",
     "url": "https://github.com/Papilio-Labs/papilio_wishbone_audio.git"
@@ -66,25 +66,31 @@
         {
           "name": "papilio_audio_wb",
           "file": "gateware/papilio_audio_wb.v",
-          "description": "Canonical top: 128-byte Wishbone slot with SID 6581, YM2149, POKEY, mixer, level meter and a sigma-delta DAC on the audio jack. Connect with SLOT_CONNECT at slot 2 (0x0200).",
+          "description": "Canonical top: 128-byte Wishbone slot with SID 6581, YM2149, POKEY, mixer (gain, SID boost, limiter), level meter, sigma-delta DAC on the audio jack, 48 kHz PCM port (pcm_l, pcm_r, pcm_valid) and a 4096-sample capture buffer. Connect with SLOT_CONNECT at slot 2 (0x0200).",
           "parameters": [],
           "ports": {
             "AUDIO_T": "Audio jack tip (mono sigma-delta stream)",
-            "AUDIO_R1": "Audio jack ring (same stream)"
+            "AUDIO_R1": "Audio jack ring (same stream)",
+            "pcm_l": "Signed 16-bit PCM of the mix, mono (left). Optional: leave unconnected if nothing uses it",
+            "pcm_r": "Signed 16-bit PCM of the mix, mono (right, same as pcm_l)",
+            "pcm_valid": "One-clock strobe in the 27 MHz bus clock domain, 48 kHz on average: take pcm_l when it is high (async FIFO into another clock domain)"
           },
           "dependencies": [
             "wb_sid6581_simple",
             "wb_ym2149_simple",
             "wb_pokey_simple",
             "papilio_audio_mixer",
-            "papilio_audio_dac"
+            "papilio_audio_dac",
+            "papilio_audio_pcm",
+            "papilio_audio_decim",
+            "papilio_audio_capture"
           ],
           "template": "`SLOT_CONNECT(2, papilio_audio_wb, ${INSTANCE}),\n    .AUDIO_T(AUDIO_T),\n    .AUDIO_R1(AUDIO_R1)\n);"
         },
         {
           "name": "papilio_audio_mixer",
           "file": "gateware/papilio_audio_mixer.v",
-          "description": "Three-input volume mixer with master volume, mute and limiter",
+          "description": "Three-input volume mixer with master volume, mute, unity or half gain, SID boost and limiter",
           "parameters": [],
           "is_dependency": true
         },
@@ -98,6 +104,27 @@
               "default": "18"
             }
           ],
+          "is_dependency": true
+        },
+        {
+          "name": "papilio_audio_pcm",
+          "file": "gateware/papilio_audio_pcm.v",
+          "description": "48 kHz PCM output: fractional 562/563 window timer, accumulate-and-dump average of the mix, signed 16-bit mono",
+          "parameters": [],
+          "is_dependency": true
+        },
+        {
+          "name": "papilio_audio_decim",
+          "file": "gateware/papilio_audio_decim.v",
+          "description": "Accumulate-and-dump decimator with a serial divider (no multiplier)",
+          "parameters": [],
+          "is_dependency": true
+        },
+        {
+          "name": "papilio_audio_capture",
+          "file": "gateware/papilio_audio_capture.v",
+          "description": "Capture buffer (4096 x 16 bit, 4 block RAMs), triggers, source select and PEAK / AVG statistics",
+          "parameters": [],
           "is_dependency": true
         },
         {
@@ -187,6 +214,51 @@
           "description": "YM2149 register 8: channel A amplitude, bit 4 = envelope"
         },
         {
+          "offset": 48,
+          "name": "CAP_CTRL",
+          "description": "Capture control: bit0 ARM (write 1: clear and start, reads 0), bit1 trigger mode (0 immediate, 1 threshold), bits3:2 source (0 mix, 1 SID, 2 YM2149, 3 POKEY)"
+        },
+        {
+          "offset": 49,
+          "name": "CAP_STATUS",
+          "description": "Read only: bit0 armed (waiting for the trigger), bit1 capturing, bit2 done, bit3 CLIP (limiter clipped since the last PEAK read)"
+        },
+        {
+          "offset": 50,
+          "name": "CAP_THRESH",
+          "description": "Signed 16-bit threshold for the threshold trigger (low byte at 0x32, high byte at 0x33; a 16-bit access gets both)"
+        },
+        {
+          "offset": 52,
+          "name": "CAP_LEN",
+          "description": "Samples to capture 1-4096, reset 4096 (low byte at 0x34, high byte at 0x35)"
+        },
+        {
+          "offset": 54,
+          "name": "CAP_PTR_RST",
+          "description": "Write any value: read pointer back to sample 0"
+        },
+        {
+          "offset": 55,
+          "name": "CAP_DATA_LO",
+          "description": "Next sample, signed 16-bit. 8-bit read: low byte, no advance. 16-bit read: the sample, advances by 1. 32-bit read: two samples {s[p+1], s[p]}, advances by 2"
+        },
+        {
+          "offset": 56,
+          "name": "CAP_DATA_HI",
+          "description": "8-bit read: high byte of the next sample, advances by 1"
+        },
+        {
+          "offset": 57,
+          "name": "PEAK",
+          "description": "Read only: largest |sample| of the selected source since the last read, 0-32768. Reading 0x39 clears it and latches the high byte for 0x3A (a 16-bit read gets both)"
+        },
+        {
+          "offset": 59,
+          "name": "AVG",
+          "description": "Read only: mean |sample| of the selected source over the last 4096 samples (85 ms), 0-32768 (low byte at 0x3B, high byte at 0x3C)"
+        },
+        {
           "offset": 64,
           "name": "POKEY_AUDF1",
           "description": "POKEY channel 1 frequency divider (registers 0x0-0xF at 0x40-0x4F: AUDF1, AUDC1, ... AUDCTL at 0x48, RANDOM read at 0x4A)"
@@ -227,6 +299,11 @@
           "description": "Read only: peak-to-peak level of the mixed signal over the last 9.7 ms, 0 = silence"
         },
         {
+          "offset": 103,
+          "name": "MIXCFG",
+          "description": "Gain and outputs: bit0 unity gain (1, >>8) or half gain (0, >>9), bits2:1 SID boost x1/x2/x4/x8, bit4 jack on, bit5 PCM on. Reset 0x31"
+        },
+        {
           "offset": 112,
           "name": "ID",
           "description": "Reads 0xA1 when the audio gateware is present"
@@ -234,7 +311,7 @@
         {
           "offset": 113,
           "name": "VERSION",
-          "description": "Gateware version (1)"
+          "description": "Gateware version (2)"
         }
       ],
       "tier": "slot"

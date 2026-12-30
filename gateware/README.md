@@ -1,6 +1,6 @@
 # papilio_wishbone_audio gateware
 
-One canonical top module, `papilio_audio_wb`, holds everything: a SID 6581, a YM2149, a POKEY, a mixer, a level meter and a sigma-delta DAC for the audio jack. It is one slave in a slot of the Papilio Wishbone bus.
+One canonical top module, `papilio_audio_wb`, holds everything: a SID 6581, a YM2149, a POKEY, a mixer, a level meter, a sigma-delta DAC for the audio jack, a 48 kHz PCM port and a capture buffer. It is one slave in a slot of the Papilio Wishbone bus.
 
 ```verilog
 `SLOT_CONNECT(2, papilio_audio_wb, slot2_audio),
@@ -15,8 +15,10 @@ Slot 2 puts the block at bus address `0x0200`. Any free slot works (`wishboneSlo
 
 | File | What it is |
 |------|------------|
-| `papilio_audio_wb.v` | canonical top: bus slave, SID, YM2149, mixer, level meter, DAC |
-| `papilio_audio_mixer.v`, `papilio_audio_dac.v` | mixer and sigma-delta DAC (plain Verilog) |
+| `papilio_audio_wb.v` | canonical top: bus slave, SID, YM2149, POKEY, mixer, level meter, DAC, PCM port, capture |
+| `papilio_audio_mixer.v`, `papilio_audio_dac.v` | mixer (gain, SID boost, limiter) and sigma-delta DAC (plain Verilog) |
+| `papilio_audio_pcm.v`, `papilio_audio_decim.v` | 48 kHz PCM output: window timer, accumulate-and-dump average with a serial divider |
+| `papilio_audio_capture.v` | capture buffer (4096 samples, 4 block RAMs), triggers, PEAK and AVG |
 | `wb_sid6581_simple.vhd` | SID wrapper (VHDL) |
 | `sid_6581.vhd`, `sid_voice.vhd`, `sid_filters.vhd`, `sid_coeffs.vhd`, `sid_components.vhd` | the SID core (VHDL) |
 | `wb_ym2149_simple.vhd` | YM2149 core (VHDL) |
@@ -36,10 +38,11 @@ All registers are bytes. Use 8-bit bus accesses (`wishboneWrite8` / `wishboneRea
 |--------|-------|
 | `0x00`-`0x1F` | SID 6581 |
 | `0x20`-`0x2F` | YM2149 |
-| `0x30`-`0x3F` | reserved (read 0, writes ignored) |
+| `0x30`-`0x3C` | audio capture (new in gateware version 2) |
+| `0x3D`-`0x3F` | reserved (read 0, writes ignored) |
 | `0x40`-`0x4F` | POKEY |
 | `0x50`-`0x5F` | reserved |
-| `0x60`-`0x66` | mixer |
+| `0x60`-`0x67` | mixer (`0x67` MIXCFG is new in version 2) |
 | `0x70`, `0x71` | ID and version |
 
 ### SID 6581 (`0x00`-`0x1C`)
@@ -89,7 +92,7 @@ Tone frequency is `2 MHz / (16 * period)`; the 2 MHz clock is made from the 27 M
 
 The core runs from a 1.79 MHz clock enable made from the 27 MHz bus clock. A pure tone is about `64 kHz / (2 * (AUDF + 1))`: divider 71 gives 444 Hz.
 
-### Mixer (`0x60`-`0x66`)
+### Mixer (`0x60`-`0x67`)
 
 | Offset | Name | Description | Reset |
 |--------|------|-------------|-------|
@@ -100,12 +103,58 @@ The core runs from a 1.79 MHz clock enable made from the 27 MHz bus clock. A pur
 | `0x64` | POKEY volume | 0-255 | `0xFF` |
 | `0x65` | STATUS (read) | bit0 mixer output on, bit1 SID on, bit2 YM2149 on, bit3 POKEY on | |
 | `0x66` | LEVEL (read) | peak-to-peak level of the mixed signal over the last 9.7 ms, 0-255, 0 = silence | |
+| `0x67` | MIXCFG | bit0 unity gain (1: each chip at full weight, `>>8`) or half gain (0: `>>9`, the level of library 0.2); bits2:1 SID boost x1, x2, x4, x8; bit4 jack output on; bit5 PCM output on (off sends zeros but `pcm_valid` keeps running); bits 3, 6, 7 unused (read 0) | `0x31` |
 
-The mixer adds the three chips at half weight each, limits the sum to the DAC range (it can only clip when all three play at full scale), scales by the master volume and feeds the DAC. A muted or disabled mixer outputs mid-scale. LEVEL lets software (or an AI over the Papilio OS CLI) check that a tone reaches the output without a speaker.
+The mixer scales each chip by its volume, adds the three, limits the sum to the DAC range 0 to 2^18-1 (a loud mix clips, it never wraps), scales by the master volume and feeds the DAC. A muted or disabled mixer outputs mid-scale. LEVEL lets software (or an AI over the Papilio OS CLI) check that a tone reaches the output without a speaker.
+
+**Gain.** At the reset value (unity) every chip is twice as loud as in gateware version 1 and library 0.2. The YM2149 and POKEY outputs are unipolar (silence is 0, a full-volume square wave swings between 0 and full scale), so with unity gain they use a lot of the headroom: SID, YM2149 and POKEY all playing loudly will clip. Write `0x30` to MIXCFG to go back to the old level.
+
+**SID boost.** The SID output is offset-binary, but its DC level is not mid-scale: it moves with the SID volume register (about 131072 at volume 0, 35349 at volume 15, linear) and a waveform such as a sawtooth sits on top of that. A boost about mid-scale would push the SID against the lower rail. With a boost above x1 the mixer therefore tracks the SID's DC level with a slow low-pass (time constant about 10 ms, 2^18 clocks) and multiplies only the AC part: `(sid - dc) * 2^boost + mid`. A silent SID stays at mid-scale at every boost (after the tracker settles, about 100 ms after the volume or boost changes). At boost x1 the fixed `sid - 2^17` of library 0.2 is used, so the boost x1 level is unchanged. The YM2149 and POKEY are not boosted. A boosted SID that exceeds full scale is clipped by the limiter on both sides. The STATUS bit CLIP (below) tells software that this happened.
+
+**Jack and PCM switches.** `jack off` gives the sigma-delta DAC mid-scale (silence on the jack) while PCM and capture still see the mix. `PCM off` makes `pcm_l` and `pcm_r` zero.
+
+### PCM port (contract for the HDMI audio)
+
+`papilio_audio_wb` has three extra output ports next to `AUDIO_T` and `AUDIO_R1`:
+
+| Port | Description |
+|------|-------------|
+| `pcm_l[15:0]`, `pcm_r[15:0]` | signed 16-bit samples of the mixed signal. Mono: `pcm_l` = `pcm_r`. They change on the clock edge where `pcm_valid` rises and hold until the next sample. All zero while MIXCFG bit5 (PCM on) is 0 |
+| `pcm_valid` | one-clock strobe in the 27 MHz bus clock domain, 48 000 per second on average (windows of 562 and 563 clocks alternate: 27 000 000 / 48 000 = 562.5) |
+
+How the sample is made: the mixer output (18-bit unsigned, mid-scale 131072) is summed over each window (accumulate and dump), divided by the window length (562 or 563, exact, by a serial divider), and the result is `(average - 131072)` with its top 16 bits kept (`{~avg[17], avg[16:2]}`). Full scale is +32767 / -32768; silence (muted mixer) is 0. The jack switch does not matter for PCM. A constant input gives exactly that constant, a 1 kHz tone comes out as a 1 kHz tone (tests `tb_papilio_audio_pcm.v`).
+
+Hand-off to the HDMI audio: the HDMI side runs in the pixel clock domain, so take the sample with an asynchronous FIFO: write `pcm_l` into the FIFO on the bus clock when `pcm_valid` is high, read it on the pixel clock side and resample or insert it into the audio sample packets there (the 48 kHz average rate is exact, the pixel-clock side only has to absorb the 562/563 jitter). Do not use `pcm_valid` as a clock. The ports are optional: an existing design that does not connect them still works.
+
+The YM2149 and POKEY are unipolar, so while they play, the PCM samples carry their DC offset (a full-volume YM2149 square wave is symmetrical, a quiet one is not). The AC-coupled jack hides this. If the HDMI side needs zero-mean audio it should remove the DC (a first-order high-pass of about 10 Hz).
+
+### Capture (`0x30`-`0x3C`)
+
+The capture buffer records up to 4096 samples (85 ms at 48 kHz, signed 16-bit) of one signal into four block RAMs, so software can check what the chips really produce, without a speaker. The samples are made like the PCM samples (window average of `value - 2^17`, top 16 bits). 16-bit values are little-endian register pairs: the low byte at the lower address; a 16-bit access at the low address gets the whole pair.
+
+| Offset | Name | Description | Reset |
+|--------|------|-------------|-------|
+| `0x30` | CAP_CTRL | bit0 ARM: write 1 to clear the buffer and start (reads 0); bit1 trigger mode: 0 immediate, 1 threshold; bits3:2 SOURCE: 0 mix (mixer output, what the jack and PCM carry; PCM on or off does not matter), 1 SID, 2 YM2149, 3 POKEY (the chip core outputs before the mixer) | `0x00` |
+| `0x31` | CAP_STATUS (read) | bit0 ARMED (waiting for the trigger), bit1 CAPTURING, bit2 DONE, bit3 CLIP (the limiter clipped the mix since the last PEAK read) | `0x00` |
+| `0x32`, `0x33` | CAP_THRESH | signed 16-bit threshold for the threshold trigger | `0x0000` |
+| `0x34`, `0x35` | CAP_LEN | number of samples, 1-4096 (0 or more than 4096 reads and works as 4096) | `0x1000` |
+| `0x36` | CAP_PTR_RST | any write: read pointer to sample 0 (ARM does it too) | |
+| `0x37` | CAP_DATA_LO | next sample. 8-bit read: the low byte, pointer stays. 16-bit read: the sample, pointer +1. 32-bit read: two samples, `{sample p+1, sample p}`, pointer +2 | |
+| `0x38` | CAP_DATA_HI | 8-bit read: the high byte of the next sample, pointer +1 | |
+| `0x39`, `0x3A` | PEAK (read) | largest absolute sample of the selected source since the last read, 0-32768. Reading `0x39` returns the low byte (a 16-bit read returns both bytes), latches the high byte for `0x3A` and clears the peak | |
+| `0x3B`, `0x3C` | AVG (read) | mean absolute sample of the selected source over the last 4096 samples, 0-32768. Reading `0x3B` latches the high byte for `0x3C` | |
+
+- **Immediate:** the first sample after ARM is sample 0. **Threshold:** sample 0 is the first sample that is greater than or equal to CAP_THRESH after one below it (the first sample after ARM counts as coming from below, so a signal that is already above the threshold starts at once). Until then CAP_STATUS says ARMED. Writing ARM again cancels a wait.
+- **Source change:** the two 48 kHz windows after a change of SOURCE are dropped (the decimator window that was running mixes the old and the new source), so a capture begins about 40 ms later after a source change.
+- **Reading:** the bus carries 8, 16 or 32 bits per access, and a burst always steps the address, so the pointer advance is tied to the access width at `0x37` (a 32-bit read returns two samples). Reads wait (no ack) for about three clocks after the pointer moved so the RAM output is settled. Read the samples after DONE.
+- **YM2149 and POKEY** are unipolar cores, so their silence reads -32768 and a full square wave swings between -32768 and about +32767: remove the average in software. PEAK and AVG for these sources include the offset.
+- **PEAK and AVG** run all the time on the selected source, also when no capture is armed. With SOURCE = mix, PEAK shows 0 for a muted mixer.
+
+Example (slot 2): `wishboneWrite8(0x0234, 0x00); wishboneWrite8(0x0235, 0x04);` (1024 samples), `wishboneWrite8(0x0230, 0x05)` (arm, immediate, SID), poll `wishboneRead8(0x0231) & 4`, then `wishboneWrite8(0x0236, 0)` and `wishboneRead32(0x0237)` 512 times. The `AudioMixer` driver does this (`captureArm`, `captureDone`, `captureRead`).
 
 ### ID (`0x70`, `0x71`)
 
-`0x70` reads `0xA1` when this gateware is loaded, `0x71` is the gateware version (`0x01`).
+`0x70` reads `0xA1` when this gateware is loaded, `0x71` is the gateware version (`0x02`: gain, PCM port and capture; version `0x01` was library 0.2).
 
 ## Licences
 
