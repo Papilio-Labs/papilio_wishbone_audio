@@ -9,6 +9,13 @@ module tb_papilio_audio_mixer;
     wire [17:0] out;
     integer errors = 0;
 
+    // Watchdog: a hung testbench ends as a failure instead of running forever.
+    initial begin
+        #2000000000;
+        $display("FAIL tb_papilio_audio_mixer: watchdog timeout");
+        $finish;
+    end
+
     papilio_audio_mixer dut (.clk(clk), .rst(rst), .a_in(a), .b_in(b), .c_in(c), .ctrl(ctrl),
                              .master(master), .vol_a(va), .vol_b(vb), .vol_c(vc), .out(out));
 
@@ -16,7 +23,7 @@ module tb_papilio_audio_mixer;
         reg [17:0] d;
         begin
             d = (got > want) ? got - want : want - got;
-            if (d > tol) begin
+            if ((^got === 1'bx) || !(d <= tol)) begin   // X/Z must fail, not compare as false
                 $display("FAIL %0s: got %0d want %0d (+-%0d)", name, got, want, tol);
                 errors = errors + 1;
             end else $display("ok   %0s: %0d", name, got);
@@ -35,7 +42,7 @@ module tb_papilio_audio_mixer;
             repeat (2000) @(posedge clk);          // settle
             ones = 0;
             for (i = 0; i < 100000; i = i + 1) begin @(posedge clk); ones = ones + dac_out; end
-            if ((ones/100 - expect_permille) > 4 || (expect_permille - ones/100) > 4) begin
+            if ((^ones === 1'bx) || !(((ones/100 - expect_permille) <= 4) && ((expect_permille - ones/100) <= 4))) begin
                 $display("FAIL dac %0d: %0d per mille, want %0d", value, ones/100, expect_permille);
                 errors = errors + 1;
             end else $display("ok   dac %0d: %0d per mille", value, ones/100);

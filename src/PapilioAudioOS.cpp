@@ -19,9 +19,20 @@ static bool parseRange(const char* token, long lo, long hi, long& out) {
 }
 
 PapilioAudioOS::PapilioAudioOS(SID6581* sid, YM2149* ym, POKEY* pokey, AudioMixer* mixer, uint16_t baseAddr)
-    : _sid(sid), _ym(ym), _pokey(pokey), _mixer(mixer), _base(baseAddr), _sidReady(false), _ymReady(false) {
+    : _sid(sid), _ym(ym), _pokey(pokey), _mixer(mixer), _base(baseAddr), _sidReady(false), _ymReady(false), _hwReady(false) {
     _instance = this;
     registerCommands();
+}
+
+// The generated CLI setup only constructs the chips, so the first command sets up the YM2149,
+// POKEY and mixer (channel addresses and the mixer control byte) once the bus is running.
+// A sketch that already called begin() on them (AudioCLI) is unaffected.
+void PapilioAudioOS::ensureReady() {
+    if (_hwReady) return;
+    if (_mixer) _mixer->begin();
+    if (_ym) _ym->begin();
+    if (_pokey) _pokey->begin();
+    _hwReady = true;
 }
 
 void PapilioAudioOS::registerCommands() {
@@ -41,7 +52,7 @@ void PapilioAudioOS::registerCommands() {
     PapilioOS.registerCommand("audio", "pokey",    handlePokey,    "Play a pure tone on the POKEY: audio pokey 71", pokeyArg, 1, false);
     PapilioOS.registerCommand("audio", "volume",   handleVolume,   "Set the master volume 0-255: audio volume 200", volumeArg, 1, false);
     PapilioOS.registerCommand("audio", "mute",     handleMute,     "Mute or unmute the output: audio mute 1", muteArg, 1, false);
-    PapilioOS.registerCommand("audio", "stop",     handleStop,     "Silence both chips", nullptr, 0, false);
+    PapilioOS.registerCommand("audio", "stop",     handleStop,     "Silence every voice and channel of all chips", nullptr, 0, false);
     // Interactive tutorial: for people only, never listed or run in machine mode (papilio_os 0.4.0)
     PapilioOS.setHidden("audio", "tutorial");
 }
@@ -59,7 +70,8 @@ void PapilioAudioOS::handleTutorial(int argc, char** argv) {
         {"Turn the master volume down", "audio volume 100"},
         {"Play the SID again, quieter", "audio sid 64"},
         {"Mute the output", "audio mute 1"},
-        {"Unmute and silence everything", "audio mute 0"},
+        {"Unmute (the SID note starts sounding again)", "audio mute 0"},
+        {"Silence every voice and channel", "audio stop"},
     };
     PapilioOS.startTutorial("Audio tutorial", steps, sizeof(steps) / sizeof(steps[0]),
                             "Run 'audio help' for the full command list.");
@@ -74,7 +86,7 @@ void PapilioAudioOS::handleHelp(int argc, char** argv) {
     PapilioOS.out().println("  audio pokey <divider|off>            - Pure tone on POKEY channel 1 (divider 0-255)");
     PapilioOS.out().println("  audio volume <0-255>                 - Master volume");
     PapilioOS.out().println("  audio mute [0|1]                     - Mute (1) or unmute (0)");
-    PapilioOS.out().println("  audio stop                           - Silence both chips");
+    PapilioOS.out().println("  audio stop                           - Silence every voice and channel");
     PapilioOS.out().println("\nMIDI note 60 is middle C, 69 is A4 (440 Hz).");
 }
 
@@ -83,6 +95,7 @@ void PapilioAudioOS::handleStatus(int argc, char** argv) {
         PapilioOS.out().println("Error: audio not initialized");
         return;
     }
+    _instance->ensureReady();
     uint16_t base = _instance->_base;
     uint8_t id = wishboneRead8(base + PAPILIO_AUDIO_ID_OFFSET);
     PapilioOS.out().printf("\nAudio block at 0x%04X: ID 0x%02X (%s)\n", base, id,
@@ -104,6 +117,7 @@ void PapilioAudioOS::handleSid(int argc, char** argv) {
         PapilioOS.out().println("Error: SID not initialized");
         return;
     }
+    _instance->ensureReady();
     if (argc < 2) {
         PapilioOS.out().println("Usage: audio sid <note|off> [saw|tri|pulse|noise]");
         return;
@@ -128,6 +142,10 @@ void PapilioAudioOS::handleSid(int argc, char** argv) {
         return;
     }
     const char* wave = (argc > 2) ? argv[2] : "saw";
+    if (strcmp(wave, "tri") != 0 && strcmp(wave, "saw") != 0 && strcmp(wave, "pulse") != 0 && strcmp(wave, "noise") != 0) {
+        PapilioOS.out().println("Error: wave must be saw, tri, pulse or noise");
+        return;   // validated before touching the SID, so a playing note is left alone
+    }
     sid->V1.setGate(false);
     sid->V1.setTriangle(false);
     sid->V1.setSawtooth(false);
@@ -136,11 +154,7 @@ void PapilioAudioOS::handleSid(int argc, char** argv) {
     if (strcmp(wave, "tri") == 0)        sid->V1.setTriangle(true);
     else if (strcmp(wave, "saw") == 0)   sid->V1.setSawtooth(true);
     else if (strcmp(wave, "pulse") == 0) sid->V1.setSquare(true, 2048);
-    else if (strcmp(wave, "noise") == 0) sid->V1.setNoise(true);
-    else {
-        PapilioOS.out().println("Error: wave must be saw, tri, pulse or noise");
-        return;
-    }
+    else sid->V1.setNoise(true);
     sid->V1.setNote((uint8_t)note, true);
     PapilioOS.out().printf("SID note %ld (%s)\n", note, wave);
 }
@@ -150,6 +164,7 @@ void PapilioAudioOS::handleYm(int argc, char** argv) {
         PapilioOS.out().println("Error: YM2149 not initialized");
         return;
     }
+    _instance->ensureReady();
     if (argc < 2) {
         PapilioOS.out().println("Usage: audio ym <note|off>");
         return;
@@ -179,6 +194,7 @@ void PapilioAudioOS::handlePokey(int argc, char** argv) {
         PapilioOS.out().println("Error: POKEY not initialized");
         return;
     }
+    _instance->ensureReady();
     if (argc < 2) {
         PapilioOS.out().println("Usage: audio pokey <divider 0-255|off>");
         return;
@@ -205,6 +221,7 @@ void PapilioAudioOS::handleVolume(int argc, char** argv) {
         PapilioOS.out().println("Error: audio not initialized");
         return;
     }
+    _instance->ensureReady();
     long level;
     if (argc < 2 || !parseRange(argv[1], 0, 255, level)) {
         PapilioOS.out().println("Usage: audio volume <0-255>");
@@ -219,6 +236,7 @@ void PapilioAudioOS::handleMute(int argc, char** argv) {
         PapilioOS.out().println("Error: audio not initialized");
         return;
     }
+    _instance->ensureReady();
     long on = 1;
     if (argc > 1 && !parseRange(argv[1], 0, 1, on)) {
         PapilioOS.out().println("Usage: audio mute [0|1]");
@@ -233,9 +251,23 @@ void PapilioAudioOS::handleStop(int argc, char** argv) {
         PapilioOS.out().println("Error: audio not initialized");
         return;
     }
-    if (_instance->_sid) _instance->_sid->V1.setGate(false);
-    if (_instance->_ym) _instance->_ym->V1.setVolume(0);
-    if (_instance->_pokey) _instance->_pokey->CH1.setVolume(0);
+    _instance->ensureReady();
+    if (_instance->_sid) {
+        _instance->_sid->V1.setGate(false);
+        _instance->_sid->V2.setGate(false);
+        _instance->_sid->V3.setGate(false);
+    }
+    if (_instance->_ym) {
+        _instance->_ym->V1.setVolume(0);
+        _instance->_ym->V2.setVolume(0);
+        _instance->_ym->V3.setVolume(0);
+    }
+    if (_instance->_pokey) {
+        _instance->_pokey->CH1.setVolume(0);
+        _instance->_pokey->CH2.setVolume(0);
+        _instance->_pokey->CH3.setVolume(0);
+        _instance->_pokey->CH4.setVolume(0);
+    }
     PapilioOS.out().println("Stopped");
 }
 

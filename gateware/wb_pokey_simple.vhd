@@ -209,7 +209,7 @@ begin
     variable poly17_zero : std_logic;
   begin
     wait until rising_edge(wb_clk_i);
-    if (ena = '1') then
+    if (clk177 = '1') then   -- the polynomial counters run at the 1.79 MHz rate
       poly4 <= poly4(2 downto 0) & not (poly4(3) xor poly4(2));
       poly5 <= poly5(3 downto 0) & not (poly5(4) xor poly4(2)); -- used inverted
 
@@ -254,7 +254,12 @@ begin
       --audc <= (others => (others => '0'));
       --audctl <= x"00";
     --else
-      if (wb_we_i = '1' and wb_cyc_i='1' and wb_stb_i='1') then
+      if (wb_rst_i = '1') then
+        -- a reset must not resume the previous tone
+        audf   <= (others => (others => '0'));
+        audc   <= (others => (others => '0'));
+        audctl <= x"00";
+      elsif (wb_we_i = '1' and wb_cyc_i='1' and wb_stb_i='1') then
         case wb_adr_i(3 downto 0) is
           when x"0" => audf(1)  <= wb_dat_i(7 downto 0);
           when x"1" => audc(1)  <= wb_dat_i(7 downto 0);

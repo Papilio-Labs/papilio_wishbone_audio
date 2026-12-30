@@ -65,7 +65,11 @@ def vvp_test(iverilog, vvp, tmp, name, sources):
     if r.returncode != 0:
         print(r.stdout + r.stderr)
         return False
-    r = run([vvp, str(out)])
+    try:
+        r = run([vvp, str(out)], timeout=900)
+    except subprocess.TimeoutExpired:
+        print(f"FAIL {name}: simulation timed out after 900 s")
+        return False
     print(r.stdout)
     return r.returncode == 0 and f"PASS {name}" in r.stdout
 

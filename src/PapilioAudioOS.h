@@ -35,6 +35,8 @@ private:
     uint16_t _base;
     bool _sidReady;
     bool _ymReady;
+    bool _hwReady;
+    void ensureReady();
     void registerCommands();
 
     static void handleTutorial(int argc, char** argv);
