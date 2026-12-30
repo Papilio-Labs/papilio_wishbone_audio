@@ -1,5 +1,6 @@
 // Papilio RetroCade pins for the papilio_wishbone_audio hardware-test design (tests/hw/fpga)
-// Audio pins are in audio.cst (a copy of gateware/constraints/papilio_retrocade.cst). SPI uses GPIO 1-4; never 10-13.
+// One file on purpose: Gowin EDA reads only the last .cst file of a project, silently. The audio section is a copy of
+// gateware/constraints/papilio_retrocade.cst; keep them in sync. SPI uses GPIO 1-4; never 10-13.
 
 // 27 MHz clock
 IO_LOC "clk_27mhz" H11;
@@ -18,3 +19,10 @@ IO_PORT "spi_miso" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
 IO_LOC "spi_cs_n" J11;
 IO_PORT "spi_cs_n" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 
+// papilio_wishbone_audio: audio jack pins of the Papilio RetroCade
+// (mono: papilio_audio_wb drives both outputs with the same sigma-delta stream;
+//  the board has the RC filter and amplifier between these pins and the jack).
+IO_LOC "AUDIO_T" R13;
+IO_PORT "AUDIO_T" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "AUDIO_R1" T14;
+IO_PORT "AUDIO_R1" IO_TYPE=LVCMOS33 PULL_MODE=NONE;

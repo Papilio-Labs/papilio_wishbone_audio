@@ -11,7 +11,7 @@ Checks `papilio_wishbone_audio` on a Papilio RetroCade.
 | `0x0000` (slot 0) | `wb_register_block` (bridge sanity check) |
 | `0x0200` (slot 2) | `papilio_audio_wb` (SID, YM2149, POKEY, mixer, DAC on the audio jack) |
 
-Build with `pio run -e fpga_oss` (open-source flow, needs GHDL on `PATH` or in the OSS CAD Suite) or `pio run -e fpga_gowin` inside `fpga/`, then load the bitstream into SRAM (`fpga_bitstream.bin` from the open-source flow). `fpga/fpga/constraints/audio.cst` is a copy of `gateware/constraints/papilio_retrocade.cst` (platform-gowin does not add library constraints); keep them in sync.
+Build with `pio run -e fpga_oss` (open-source flow, needs GHDL on `PATH` or in the OSS CAD Suite) or `pio run -e fpga_gowin` inside `fpga/`, then load the bitstream into SRAM (`fpga_bitstream.bin` from the open-source flow). All pins are in the single file `fpga/fpga/constraints/hw_test.cst` (Gowin EDA reads only the last `.cst` file of a project, without an error). Its audio section is a copy of `gateware/constraints/papilio_retrocade.cst` (platform-gowin does not add library constraints); keep them in sync.
 
 ## ESP32 side
 
