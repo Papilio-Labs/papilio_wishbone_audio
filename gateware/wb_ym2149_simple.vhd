@@ -1,6 +1,66 @@
+-- Papilio Labs: this file is derived from the MikeJ YM2149 model (copyright and
+-- BSD-style licence below, kept as published with the ZPUino YM2149 wrapper).
+--
+--
+-- A simulation model of YM2149 (AY-3-8910 with bells on)
+
+-- Copyright (c) MikeJ - Jan 2005
+--
+-- All rights reserved
+--
+-- Redistribution and use in source and synthezised forms, with or without
+-- modification, are permitted provided that the following conditions are met:
+--
+-- Redistributions of source code must retain the above copyright notice,
+-- this list of conditions and the following disclaimer.
+--
+-- Redistributions in synthesized form must reproduce the above copyright
+-- notice, this list of conditions and the following disclaimer in the
+-- documentation and/or other materials provided with the distribution.
+--
+-- Neither the name of the author nor the names of other contributors may
+-- be used to endorse or promote products derived from this software without
+-- specific prior written permission.
+--
+-- THIS CODE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+-- AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+-- THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+-- PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE
+-- LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+-- CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+-- SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+-- INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+-- CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+-- ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+-- POSSIBILITY OF SUCH DAMAGE.
+--
+-- You are responsible for any legal issues arising from your use of this code.
+--
+-- The latest version of this file can be found at: www.fpgaarcade.com
+--
+-- Email support@fpgaarcade.com
+--
+-- Revision list
+--
+-- version 001 initial release
+--
+-- Clues from MAME sound driver and Kazuhiro TSUJIKAWA
+--
+-- These are the measured outputs from a real chip for a single Isolated channel into a 1K load (V)
+-- vol 15 .. 0
+-- 3.27 2.995 2.741 2.588 2.452 2.372 2.301 2.258 2.220 2.198 2.178 2.166 2.155 2.148 2.141 2.132
+-- As the envelope volume is 5 bit, I have fitted a curve to the not quite log shape in order
+-- to produced all the required values.
+-- (The first part of the curve is a bit steeper and the last bit is more linear than expected)
+--
+-- NOTE, this component uses LINEAR mixing of the three analogue channels, and is only
+-- accurate for designs where the outputs are buffered and not simply wired together.
+-- The ouput level is more complex in that case and requires a larger table.
+
+
 -- wb_ym2149_simple.vhd
 -- Simple 8-bit Wishbone wrapper for YM2149
--- Adapted from AUDIO_zpuino_wb_YM2149 for Papilio Arcade simple Wishbone interface
+-- Adapted from AUDIO_zpuino_wb_YM2149 for Papilio RetroCade simple Wishbone interface
 --
 -- This wraps the original ZPUino YM2149 implementation but provides
 -- a simple 8-bit Wishbone interface instead of the packed vector interface.
@@ -38,8 +98,9 @@ architecture rtl of wb_ym2149_simple is
     signal regs : reg_array := (others => (others => '0'));
     
     -- Clock divider for ~2MHz from input clock
-    constant PRE_CLOCK_DIVIDER : integer := (CLK_FREQ_MHZ / 2) - 1;
-    signal predivcnt : integer range 0 to PRE_CLOCK_DIVIDER := PRE_CLOCK_DIVIDER;
+    -- Fractional divider: a clock enable at exactly 2 MHz on average (2/CLK_FREQ_MHZ per
+    -- bus clock), so the note table (which assumes a 2 MHz YM2149 clock) is in tune.
+    signal predivacc : integer range 0 to CLK_FREQ_MHZ + 2 := 0;
     signal divclken : std_logic := '0';
     
     -- Tone/noise enable divider
@@ -126,20 +187,20 @@ begin
         end case;
     end process;
     
-    -- Clock pre-divider for ~2MHz
+    -- Clock pre-divider for 2 MHz (fractional)
     predivider: process(wb_clk_i)
     begin
         if rising_edge(wb_clk_i) then
             if wb_rst_i = '1' then
                 divclken <= '0';
-                predivcnt <= PRE_CLOCK_DIVIDER;
+                predivacc <= 0;
             else
                 divclken <= '0';
-                if predivcnt = 0 then
+                if predivacc + 2 >= CLK_FREQ_MHZ then
                     divclken <= '1';
-                    predivcnt <= PRE_CLOCK_DIVIDER;
+                    predivacc <= predivacc + 2 - CLK_FREQ_MHZ;
                 else
-                    predivcnt <= predivcnt - 1;
+                    predivacc <= predivacc + 2;
                 end if;
             end if;
         end if;

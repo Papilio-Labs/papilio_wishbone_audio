@@ -161,7 +161,7 @@ public:
      * @brief Constructor
      * @param baseAddr Base address for YM2149 (default 0x50)
      */
-    YM2149(uint16_t baseAddr = 0x50);
+    YM2149(uint16_t baseAddr = 0x0220);
     
     /**
      * @brief Initialize the YM2149

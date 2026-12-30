@@ -1,19 +1,263 @@
 {
-  "name": "papilio_audio",
-  "version": "0.1.0",
-  "author": "GadgetFactory",
-  "maintainer": "GadgetFactory",
-  "sentence": "Retro sound chip emulation library for Papilio Arcade FPGA",
-  "paragraph": "Provides API for controlling SID 6581 (Commodore 64), YM2149 (Atari ST/ZX Spectrum), and POKEY (Atari 8-bit) sound chips implemented in the FPGA via Wishbone-over-SPI interface.",
-  "website": "https://github.com/GadgetFactory/papilio_audio",
+  "name": "papilio_wishbone_audio",
+  "version": "0.2.0",
+  "keywords": [
+    "audio",
+    "sid",
+    "6581",
+    "ym2149",
+    "ay-3-8910",
+    "pokey",
+    "chiptune",
+    "wishbone",
+    "papilio",
+    "fpga"
+  ],
+  "description": "Retro sound chips for Papilio FPGA boards: SID 6581, YM2149 and POKEY with a mixer and sigma-delta DAC, played from the ESP32 over the Papilio Wishbone bus.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/GadgetFactory/papilio_audio.git"
+    "url": "https://github.com/Papilio-Labs/papilio_wishbone_audio.git"
   },
+  "authors": [
+    {
+      "name": "Papilio Labs",
+      "maintainer": true
+    }
+  ],
   "license": "GPL-3.0",
-  "frameworks": ["arduino"],
-  "platforms": ["espressif32"],
-  "dependencies": {
-    "papilio_wishbone_spi_master": "*"
+  "frameworks": [
+    "arduino"
+  ],
+  "platforms": [
+    "espressif32"
+  ],
+  "dependencies": [
+    {
+      "name": "papilio_wishbone_bus",
+      "version": "*"
+    },
+    {
+      "name": "papilio_spi_slave",
+      "version": "*"
+    },
+    {
+      "name": "papilio_os",
+      "version": ">=0.4.0",
+      "optional": true
+    }
+  ],
+  "export": {
+    "include": [
+      "src/*.h",
+      "src/*.cpp",
+      "src/tunes/*.h",
+      "gateware/*.v",
+      "gateware/*.vhd",
+      "gateware/constraints/*.cst",
+      "README.md",
+      "AI_SKILL.md",
+      "INTEGRATION.md"
+    ]
+  },
+  "papilio": {
+    "version": "1.0",
+    "gateware": {
+      "modules": [
+        {
+          "name": "papilio_audio_wb",
+          "file": "gateware/papilio_audio_wb.v",
+          "description": "Canonical top: 128-byte Wishbone slot with SID 6581, YM2149, POKEY, mixer, level meter and a sigma-delta DAC on the audio jack. Connect with SLOT_CONNECT at slot 2 (0x0200).",
+          "parameters": [],
+          "ports": {
+            "AUDIO_T": "Audio jack tip (mono sigma-delta stream)",
+            "AUDIO_R1": "Audio jack ring (same stream)"
+          },
+          "dependencies": [
+            "wb_sid6581_simple",
+            "wb_ym2149_simple",
+            "wb_pokey_simple",
+            "papilio_audio_mixer",
+            "papilio_audio_dac"
+          ],
+          "template": "`SLOT_CONNECT(2, papilio_audio_wb, ${INSTANCE}),\n    .AUDIO_T(AUDIO_T),\n    .AUDIO_R1(AUDIO_R1)\n);"
+        },
+        {
+          "name": "papilio_audio_mixer",
+          "file": "gateware/papilio_audio_mixer.v",
+          "description": "Three-input volume mixer with master volume, mute and limiter",
+          "parameters": [],
+          "is_dependency": true
+        },
+        {
+          "name": "papilio_audio_dac",
+          "file": "gateware/papilio_audio_dac.v",
+          "description": "First-order sigma-delta DAC, 18-bit input, 1-bit output",
+          "parameters": [
+            {
+              "name": "BITS",
+              "default": "18"
+            }
+          ],
+          "is_dependency": true
+        },
+        {
+          "name": "wb_sid6581_simple",
+          "file": "gateware/wb_sid6581_simple.vhd",
+          "description": "SID 6581 core wrapper (VHDL, converted with GHDL at build time)",
+          "parameters": [],
+          "is_dependency": true,
+          "dependencies": [
+            "sid6581"
+          ]
+        },
+        {
+          "name": "sid6581",
+          "file": "gateware/sid_6581.vhd",
+          "description": "SID 6581 with voices (sid_voice.vhd), filter (sid_filters.vhd, sid_coeffs.vhd) and DAC parts (sid_components.vhd)",
+          "parameters": [],
+          "is_dependency": true
+        },
+        {
+          "name": "wb_ym2149_simple",
+          "file": "gateware/wb_ym2149_simple.vhd",
+          "description": "YM2149 (AY-3-8910) core with 2 MHz clock enable (VHDL, converted with GHDL at build time)",
+          "parameters": [
+            {
+              "name": "CLK_FREQ_MHZ",
+              "default": "27"
+            }
+          ],
+          "is_dependency": true
+        },
+        {
+          "name": "wb_pokey_simple",
+          "file": "gateware/wb_pokey_simple.vhd",
+          "description": "POKEY (Atari) core with 1.79 MHz clock enable (VHDL, converted with GHDL at build time)",
+          "parameters": [
+            {
+              "name": "CLK_FREQ_MHZ",
+              "default": "27"
+            }
+          ],
+          "is_dependency": true
+        }
+      ]
+    },
+    "wishbone": {
+      "type": "slave",
+      "address_range": "0x0200-0x027F",
+      "address_size": 128,
+      "data_width": 8,
+      "addr_width": 16,
+      "supports_burst": true,
+      "registers": [
+        {
+          "offset": 0,
+          "name": "SID_V1_FREQ_LO",
+          "description": "SID voice 1 frequency low byte (write-only; voice 2 at +0x07, voice 3 at +0x0E)"
+        },
+        {
+          "offset": 4,
+          "name": "SID_V1_CONTROL",
+          "description": "SID voice 1 control: gate, sync, ring, test, triangle, saw, pulse, noise"
+        },
+        {
+          "offset": 21,
+          "name": "SID_FC_LO",
+          "description": "SID filter cutoff low bits"
+        },
+        {
+          "offset": 24,
+          "name": "SID_MODE_VOL",
+          "description": "SID filter mode and master volume (low 4 bits)"
+        },
+        {
+          "offset": 32,
+          "name": "YM_A_FINE",
+          "description": "YM2149 register 0: channel A tone period low byte (registers 0x0-0xD at 0x20-0x2D)"
+        },
+        {
+          "offset": 39,
+          "name": "YM_MIXER",
+          "description": "YM2149 register 7: tone/noise enable (active low)"
+        },
+        {
+          "offset": 40,
+          "name": "YM_A_AMP",
+          "description": "YM2149 register 8: channel A amplitude, bit 4 = envelope"
+        },
+        {
+          "offset": 64,
+          "name": "POKEY_AUDF1",
+          "description": "POKEY channel 1 frequency divider (registers 0x0-0xF at 0x40-0x4F: AUDF1, AUDC1, ... AUDCTL at 0x48, RANDOM read at 0x4A)"
+        },
+        {
+          "offset": 96,
+          "name": "MIX_CONTROL",
+          "description": "Mixer control: bit0 mixer on, bit1 SID on, bit2 YM2149 on, bit3 POKEY on, bit7 mute (reset 0x0F)"
+        },
+        {
+          "offset": 97,
+          "name": "MIX_MASTER",
+          "description": "Mixer master volume 0-255 (reset 0xFF)"
+        },
+        {
+          "offset": 98,
+          "name": "MIX_SID_VOL",
+          "description": "Mixer SID volume 0-255 (reset 0xFF)"
+        },
+        {
+          "offset": 99,
+          "name": "MIX_YM_VOL",
+          "description": "Mixer YM2149 volume 0-255 (reset 0xFF)"
+        },
+        {
+          "offset": 100,
+          "name": "MIX_POKEY_VOL",
+          "description": "Mixer POKEY volume 0-255 (reset 0xFF)"
+        },
+        {
+          "offset": 101,
+          "name": "MIX_STATUS",
+          "description": "Read only: bit0 mixer output on, bit1 SID on, bit2 YM2149 on, bit3 POKEY on"
+        },
+        {
+          "offset": 102,
+          "name": "MIX_LEVEL",
+          "description": "Read only: peak-to-peak level of the mixed signal over the last 9.7 ms, 0 = silence"
+        },
+        {
+          "offset": 112,
+          "name": "ID",
+          "description": "Reads 0xA1 when the audio gateware is present"
+        },
+        {
+          "offset": 113,
+          "name": "VERSION",
+          "description": "Gateware version (1)"
+        }
+      ],
+      "tier": "slot"
+    },
+    "esp32": {
+      "class_name": "SID6581",
+      "headers": [
+        "PapilioAudio.h"
+      ],
+      "constructor_args": "WB_AUDIO_SID_BASE",
+      "dependencies": [
+        "papilio_wishbone_bus"
+      ],
+      "init_code": "    if (!papilioAudioPresent()) {\n        Serial.println(\"Audio gateware not found\");\n    }\n    ${INSTANCE}.begin();",
+      "cli": {
+        "enabled": true,
+        "os_header": "PapilioAudioOS.h",
+        "os_class": "PapilioAudioOS",
+        "constructor_code": "    static YM2149 ${INSTANCE}_ym(WB_AUDIO_YM2149_BASE);\n    static POKEY ${INSTANCE}_pokey(WB_AUDIO_POKEY_BASE);\n    static AudioMixer ${INSTANCE}_mixer(WB_AUDIO_MIXER_BASE);\n    static PapilioAudioOS ${INSTANCE}_os(&${INSTANCE}, &${INSTANCE}_ym, &${INSTANCE}_pokey, &${INSTANCE}_mixer);"
+      }
+    },
+    "constraints": {
+      "papilio_retrocade": "gateware/constraints/papilio_retrocade.cst"
+    }
   }
 }

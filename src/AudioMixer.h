@@ -38,9 +38,9 @@ class AudioMixer {
 public:
     /**
      * @brief Constructor
-     * @param baseAddr Base address for mixer (default 0x70)
+     * @param baseAddr Base address for mixer (default 0x0260)
      */
-    AudioMixer(uint16_t baseAddr = 0x70);
+    AudioMixer(uint16_t baseAddr = 0x0260);
     
     /**
      * @brief Initialize the mixer

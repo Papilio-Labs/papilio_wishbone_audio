@@ -8,17 +8,17 @@
  * NOTE: This requires the YM2149 gateware to be loaded into the FPGA.
  */
 
-#define PAPILIO_MCP_ENABLED
 #include <SPI.h>
 #include <LittleFS.h>
 #include <PapilioAudio.h>
-#include <PapilioMCP.h>
 
 // SPI pins for ESP32-S3
-#define SPI_SCK   12
-#define SPI_MISO  13
-#define SPI_MOSI  11
-#define SPI_CS    10
+#define SPI_SCK   1      // ESP32 GPIO 1-4 go to the FPGA. Never use GPIO 10-13.
+#define SPI_MOSI  2
+#define SPI_CS    3
+#define SPI_MISO  4
+
+SPIClass fpgaSPI;
 
 // Create YM2149 and player instances
 YM2149 ym(WB_AUDIO_YM2149_BASE);
@@ -29,14 +29,12 @@ void setup() {
     delay(1000);
     Serial.println("YM Player Demo");
     
-    // Initialize MCP
-    PapilioMCP.begin();
     
     // Initialize SPI
-    SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI, SPI_CS);
+    fpgaSPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI, SPI_CS);
     
     // Initialize Wishbone SPI interface
-    wishboneInit(&SPI, SPI_CS);
+    wishboneInit(&fpgaSPI, SPI_CS);
     
     // Initialize YM2149
     ym.begin();
@@ -60,9 +58,6 @@ void setup() {
 }
 
 void loop() {
-    // Process MCP commands
-    PapilioMCP.update();
-    
     // Update player at 50Hz (20ms)
     static unsigned long lastUpdate = 0;
     if (millis() - lastUpdate >= 20) {

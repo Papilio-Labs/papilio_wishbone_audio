@@ -60,7 +60,7 @@ void SIDVoice::begin(uint16_t baseAddr) {
 }
 
 void SIDVoice::writeReg(uint8_t offset, uint8_t value) {
-    wishboneWrite16(_baseAddr + offset, value);
+    wishboneWrite8(_baseAddr + offset, value);
 }
 
 void SIDVoice::updateControlReg() {
@@ -248,11 +248,11 @@ void SID6581::begin() {
 }
 
 void SID6581::writeReg(uint8_t addr, uint8_t data) {
-    wishboneWrite16(_baseAddr + addr, data);
+    wishboneWrite8(_baseAddr + addr, data);
 }
 
 uint8_t SID6581::readReg(uint8_t addr) {
-    return wishboneRead16(_baseAddr + addr);
+    return wishboneRead8(_baseAddr + addr);
 }
 
 void SID6581::setVolume(uint8_t volume) {

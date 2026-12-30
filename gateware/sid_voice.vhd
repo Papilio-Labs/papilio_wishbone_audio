@@ -1,4 +1,20 @@
 -------------------------------------------------------------------------------
+-- LICENCE NOTICE (added by Papilio Labs)
+--
+-- Origin:  SID 6581 VHDL implementation by Jan Derogee (originally published on
+--          the PACE project site, pacedev.net). The filter (sid_filters.vhd) is
+--          by Alvaro Lopes (alvieboy). Both are carried in the ZPUino-HDL NetSID
+--          project, which is where this copy matches.
+-- Terms:   Open source. The author's terms, as recorded in the ZPUino-HDL NetSID
+--          CREDITS file (quoting Jan Derogee): "everyone may use it, when changes
+--          are made make them public for the benefit of all, keeping it open
+--          source". See gateware/README.md, section Licences.
+-- Note:    This file matches the copy published in alvieboy/ZPUino-HDL
+--          (zpu/hdl/zpuino/contrib/NetSID/src/) apart from this notice and one
+--          rename: the state literal `release` is now `release_st`, because
+--          `release` is a reserved word in VHDL-2008, which GHDL needs here.
+-------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
 --
 --                                 SID 6581 (voice)
 --
@@ -76,7 +92,7 @@ signal 	frequency							: std_logic_vector(15 downto 0) := (others => '0');
 signal 	pulsewidth						: std_logic_vector(11 downto 0) := (others => '0');
 
 -- Envelope Generator
-type		envelope_state_types is 	(idle, attack, attack_lp, decay, decay_lp, sustain, release, release_lp);
+type		envelope_state_types is 	(idle, attack, attack_lp, decay, decay_lp, sustain, release_st, release_lp);
 signal 	cur_state, next_state	: envelope_state_types; 
 signal 	divider_value					: integer range 0 to 2**15 - 1 :=0;
 signal 	divider_attack				: integer range 0 to 2**15 - 1 :=0;
@@ -403,7 +419,7 @@ begin
 					next_state			<= decay;
 				else
 					if gate = '0' then
-						next_state		<= release;
+						next_state		<= release_st;
 					else
 						next_state		<= attack_lp;
 					end if;
@@ -427,7 +443,7 @@ begin
 					next_state 			<= sustain;
 				else
 					if gate = '0' then
-						next_state		<= release;
+						next_state		<= release_st;
 					else
 						next_state		<= decay_lp;
 					end if;
@@ -452,7 +468,7 @@ begin
 				divider_value 		<= 0;
 				Dec_rel_sel				<='1';			-- select release as input for decay/release table
 				if gate = '0' then	
-					next_state 			<= release;
+					next_state 			<= release_st;
 				else
 					if (env_counter(7 downto 4) = Sus_Rel(7 downto 4)) then
 						next_state 		<= sustain;
@@ -461,7 +477,7 @@ begin
 					end if;
 				end  if;
 		
-			when release =>
+			when release_st =>
 				divider_rst 			<= '1';
 				exp_table_active 	<= '1';		-- activate exponential look-up table
 				env_cnt_up	 			<= '0';		-- envelope env_counter must count down (decrement)

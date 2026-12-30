@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""
+Run the papilio_wishbone_audio simulations with Icarus Verilog (iverilog / vvp).
+
+  tb_papilio_audio_mixer  mixer and sigma-delta DAC (plain Verilog)
+  tb_papilio_audio_wb     the canonical top: bus accesses, SID 6581, YM2149 and POKEY audio
+
+The SID, YM2149 and POKEY cores are VHDL. They are converted to Verilog in a temporary
+folder with GHDL, the same way the Papilio build does it, and the result is not kept.
+If GHDL is not installed the system test is skipped (exit code 2 unless --allow-skip).
+
+Tools are looked up on PATH, then in the OSS CAD Suite (OSS_CAD_SUITE or C:/oss-cad-suite),
+then GHDL in the winget folder.
+
+Usage:  python run_all_sims.py [--allow-skip] [--keep]
+License: GPL-3.0
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+GATEWARE = HERE.parent.parent / "gateware"
+
+SID_FILES = ["sid_components.vhd", "sid_coeffs.vhd", "sid_filters.vhd", "sid_voice.vhd",
+             "sid_6581.vhd", "wb_sid6581_simple.vhd"]
+YM_FILES = ["wb_ym2149_simple.vhd"]
+POKEY_FILES = ["wb_pokey_simple.vhd"]
+CORE_VERILOG = ["papilio_audio_wb.v", "papilio_audio_mixer.v", "papilio_audio_dac.v"]
+
+
+def find_tool(name):
+    exe = name + (".exe" if os.name == "nt" else "")
+    found = shutil.which(name)
+    if found:
+        return found
+    suite = Path(os.environ.get("OSS_CAD_SUITE", "C:/oss-cad-suite"))
+    for sub in ("bin", "lib"):
+        cand = suite / sub / exe
+        if cand.exists():
+            return str(cand)
+    if name == "ghdl":
+        base = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+        for cand in base.glob("ghdl.ghdl*/bin/ghdl.exe"):
+            return str(cand)
+    return None
+
+
+def run(cmd, **kw):
+    # The OSS CAD Suite tools need the suite's bin and lib folders on PATH to find their DLLs.
+    env = dict(os.environ)
+    suite = Path(os.environ.get("OSS_CAD_SUITE", "C:/oss-cad-suite"))
+    extra = [str(suite / "bin"), str(suite / "lib")] if suite.exists() else []
+    env["PATH"] = os.pathsep.join(extra + [env.get("PATH", "")])
+    return subprocess.run(cmd, capture_output=True, text=True, env=env, **kw)
+
+
+def vvp_test(iverilog, vvp, tmp, name, sources):
+    out = tmp / (name + ".vvp")
+    r = run([iverilog, "-g2012", "-o", str(out), *map(str, sources)])
+    if r.returncode != 0:
+        print(r.stdout + r.stderr)
+        return False
+    r = run([vvp, str(out)])
+    print(r.stdout)
+    return r.returncode == 0 and f"PASS {name}" in r.stdout
+
+
+def ghdl_to_verilog(ghdl, files, top, out):
+    cmd = [ghdl, "--synth", "--std=08", "--ieee=synopsys", "-frelaxed", "--out=verilog",
+           *[str(GATEWARE / f) for f in files], "-e", top]
+    r = run(cmd)
+    if r.returncode != 0:
+        print(r.stderr)
+        return False
+    out.write_text(power_up_zero(r.stdout))
+    return True
+
+
+def power_up_zero(text):
+    """Give every flip-flop without an initial value the value 0.
+
+    FPGA flip-flops start at 0 after configuration, but a simulator starts them as X
+    (a few SID filter registers have no reset in the VHDL, so X would spread to the output)."""
+    blocks = text.split("endmodule")
+    fixed = []
+    for block in blocks:
+        declared = re.findall(r"^\s*reg\s*(?:\[[^\]]*\]\s*)?(\\?[\w.$]+)\s*;", block, re.M)
+        initialised = set(re.findall(r"^\s*initial\s+(\\?[\w.$]+)\s*=", block, re.M))
+        extra = "".join(f"  initial {n} = 0;\n" for n in declared if n not in initialised)
+        fixed.append(block + extra)
+    return "endmodule".join(fixed)
+
+
+def main():
+    allow_skip = "--allow-skip" in sys.argv
+    iverilog, vvp, ghdl = find_tool("iverilog"), find_tool("vvp"), find_tool("ghdl")
+    if not iverilog or not vvp:
+        print("iverilog/vvp not found (install the OSS CAD Suite or Icarus Verilog)")
+        return 1
+    results = {}
+    tmp = Path(tempfile.mkdtemp(prefix="papilio_audio_sim_"))
+    try:
+        print("=== tb_papilio_audio_mixer ===")
+        results["mixer+dac"] = vvp_test(iverilog, vvp, tmp, "tb_papilio_audio_mixer", [
+            HERE / "tb_papilio_audio_mixer.v", GATEWARE / "papilio_audio_mixer.v", GATEWARE / "papilio_audio_dac.v"])
+        print("=== tb_papilio_audio_wb (SID + YM2149 + bus) ===")
+        if not ghdl:
+            print("SKIPPED: GHDL not found (winget install ghdl.ghdl.ucrt64.mcode)")
+            results["system"] = None
+        else:
+            ok = (ghdl_to_verilog(ghdl, SID_FILES, "wb_sid6581_simple", tmp / "sid.v") and
+                  ghdl_to_verilog(ghdl, YM_FILES, "wb_ym2149_simple", tmp / "ym.v") and
+                  ghdl_to_verilog(ghdl, POKEY_FILES, "wb_pokey_simple", tmp / "pokey.v"))
+            results["system"] = ok and vvp_test(iverilog, vvp, tmp, "tb_papilio_audio_wb", [
+                HERE / "tb_papilio_audio_wb.v", *[GATEWARE / f for f in CORE_VERILOG], tmp / "sid.v", tmp / "ym.v", tmp / "pokey.v"])
+    finally:
+        if "--keep" not in sys.argv:
+            shutil.rmtree(tmp, ignore_errors=True)
+    print("=" * 50)
+    for k, v in results.items():
+        print(f"{k:12s} {'PASS' if v else 'SKIPPED' if v is None else 'FAIL'}")
+    if any(v is False for v in results.values()):
+        return 1
+    if any(v is None for v in results.values()) and not allow_skip:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
