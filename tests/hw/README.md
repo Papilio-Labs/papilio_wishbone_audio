@@ -21,8 +21,9 @@ SPI pins: GPIO 1 (CLK), 2 (MOSI), 3 (CS), 4 (MISO). Do not use GPIO 10-13.
 
 The sketch prints `[PASS]` / `[FAIL]` lines and ends with `RESULT: PASS` or `RESULT: FAIL`:
 
-1. the audio ID register (`0xA1`), the gateware version, the mixer reset value and master volume readback, YM2149 register readback;
+1. the audio ID register (`0xA1`), the gateware version (0x02), the mixer MIXCFG reset value (0x31) and master volume readback, YM2149 register readback;
 2. a tone from each chip in turn (SID sawtooth A4, YM2149 A4, POKEY divider 71): after each tone the gateware level meter (`0x0266`) must be at least 10, and 0 after the chip is silenced;
 3. mute and unmute through the mixer: level 0 while muted, at least 10 after.
+4. the capture buffer (gateware version 0x02, library 0.3.0): 1024 samples of the SID, the mix, the YM2149 and the POKEY are read with 32-bit reads and checked for swing and pitch (crossings of the mean); a muted mix captures silence.
 
 The level meter measures the mixed signal inside the FPGA, just before the sigma-delta DAC. To hear it, plug headphones or an amplifier into the audio jack; the sketch prints `TONE:<chip>` before each tone so an audio capture can be lined up.

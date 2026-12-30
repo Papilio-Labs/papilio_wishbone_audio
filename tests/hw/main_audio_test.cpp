@@ -7,6 +7,9 @@
 // (register 0x66, peak-to-peak of the mixed signal): it must be well above zero while a
 // tone plays and zero when it is silent. Prints [PASS]/[FAIL] lines and "TONE:<chip>"
 // markers (for an audio capture on the jack), then RESULT: PASS or RESULT: FAIL.
+// Part 3 records 1024 samples of each chip and of the mix with the capture buffer and checks
+// the pitch (zero crossings) and the swing of what the FPGA really produces; a muted mix must
+// record zeros.
 // The esp32_cli build (-DENABLE_PAPILIO_OS) runs the tests once and then the audio command line.
 #include <Arduino.h>
 #include <SPI.h>
@@ -48,13 +51,44 @@ static void checkLevel(const char* what, bool wantSound) {
   Serial.printf("[%s] %s: level %u (%s)\n", ok ? "PASS" : "FAIL", what, level, wantSound ? "expect >= 10" : "expect 0");
 }
 
+static int16_t capBuf[1024];
+
+// Record 1024 samples (21 ms) of `src`, check the swing and the pitch (rising crossings of the mean).
+// wantHz = 0 means the capture must be silent (all samples equal).
+static void checkCapture(const char* what, AudioCaptureSource src, int wantHz) {
+  mixer.captureArm(src, false, 0, 1024);
+  mixer.peak();                                   // clear the peak after the arm: until the source switch is done PEAK still
+                                                  // sees the old source (a silent YM2149 or POKEY reads -32768, it is unipolar)
+  unsigned long t0 = millis();
+  while (!mixer.captureDone() && millis() - t0 < 500) delay(2);
+  bool done = mixer.captureDone();
+  uint16_t n = mixer.captureRead(capBuf, 1024);
+  uint16_t pk = mixer.peak();
+  int32_t sum = 0;
+  int16_t lo = 32767, hi = -32768;
+  for (uint16_t i = 0; i < n; i++) { sum += capBuf[i]; if (capBuf[i] < lo) lo = capBuf[i]; if (capBuf[i] > hi) hi = capBuf[i]; }
+  int32_t mean = n ? sum / n : 0;
+  int crossings = 0, first = -1, last = -1;
+  for (uint16_t i = 1; i < n; i++) {
+    if (capBuf[i - 1] < mean && capBuf[i] >= mean) { crossings++; if (first < 0) first = i; last = i; }
+  }
+  float hz = (crossings >= 3) ? (float)(crossings - 1) * 48000.0f / (float)(last - first) : 0.0f;
+  bool ok;
+  if (wantHz == 0) ok = done && n == 1024 && lo == hi;
+  else ok = done && n == 1024 && (hi - lo) > 1000 && hz > wantHz * 0.93f && hz < wantHz * 1.07f;
+  if (ok) gPass++; else gFail++;
+  Serial.printf("[%s] %s: %u samples, range %d..%d, %d crossings, %.1f Hz (want %d), peak %u\n",
+                ok ? "PASS" : "FAIL", what, n, lo, hi, crossings, hz, wantHz, pk);
+}
+
 static void runTests() {
   gPass = gFail = 0;
   check("audio ID", wishboneRead8(PAPILIO_AUDIO_BASE_ADDR + PAPILIO_AUDIO_ID_OFFSET), 0xA1);
-  check("gateware version", wishboneRead8(PAPILIO_AUDIO_BASE_ADDR + PAPILIO_AUDIO_ID_OFFSET + 1), 0x01);
+  check("gateware version", wishboneRead8(PAPILIO_AUDIO_BASE_ADDR + PAPILIO_AUDIO_ID_OFFSET + 1), 0x02);
 
   mixer.begin();
   check("mixer control", mixer.readReg(MIXER_REG_CONTROL), 0x0F);
+  check("mixer config (unity gain, jack and PCM on)", mixer.getConfig(), 0x31);
   mixer.setMasterVolume(200);
   check("mixer master readback", mixer.readReg(MIXER_REG_MASTER_VOL), 200);
   mixer.setMasterVolume(255);
@@ -80,6 +114,8 @@ static void runTests() {
   sid.V1.setNote(69, true);                   // A4
   delay(TONE_MS);
   checkLevel("SID tone", true);
+  checkCapture("capture SID", CAP_SOURCE_SID, 440);
+  checkCapture("capture mix (SID playing)", CAP_SOURCE_MIX, 440);
   sid.V1.setGate(false);
   sid.setVolume(0);
   checkLevel("silence after SID", false);
@@ -90,6 +126,7 @@ static void runTests() {
   ym.V1.setVolume(15);
   delay(TONE_MS);
   checkLevel("YM2149 tone", true);
+  checkCapture("capture YM2149", CAP_SOURCE_YM, 440);
   ym.V1.setVolume(0);
   checkLevel("silence after YM2149", false);
 
@@ -99,6 +136,7 @@ static void runTests() {
   pokey.CH1.setVolume(15);
   delay(TONE_MS);
   checkLevel("POKEY tone", true);
+  checkCapture("capture POKEY", CAP_SOURCE_POKEY, 444);
   pokey.CH1.setVolume(0);
   checkLevel("silence after POKEY", false);
 
@@ -108,6 +146,7 @@ static void runTests() {
   mixer.mute(true);
   delay(100);
   checkLevel("muted", false);
+  checkCapture("capture muted mix is silent", CAP_SOURCE_MIX, 0);
   mixer.mute(false);
   checkLevel("unmuted", true);
   sid.V1.setGate(false);

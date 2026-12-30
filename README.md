@@ -8,7 +8,7 @@ Retro sound chips in the FPGA of a Papilio RetroCade, played from the ESP32 over
 | **YM2149** (AY-3-8910) | Atari ST, ZX Spectrum 128 | 3 square tone channels, noise, envelope |
 | **POKEY** | Atari 8-bit, arcade | 4 channels, polynomial distortions, joinable 16-bit counters |
 
-A mixer with per-chip volume, master volume and mute feeds a sigma-delta DAC on the audio jack. A level meter register tells software whether sound reaches the output, so a test (or an AI assistant) can check it without a speaker. The library also plays `.sid` files (6502 emulation) and `.ymd` register dumps.
+A mixer with per-chip volume, master volume, mute, unity or half gain and a SID boost feeds a sigma-delta DAC on the audio jack and a 48 kHz PCM port (for the HDMI audio). A level meter register and a 4096-sample capture buffer tell software what really reaches the output, so a test (or an AI assistant) can check it without a speaker. The library also plays `.sid` files (6502 emulation) and `.ymd` register dumps. The library also plays `.sid` files (6502 emulation) and `.ymd` register dumps.
 
 * Gateware: one module, `papilio_audio_wb` ([gateware/README.md](gateware/README.md) has the register map and the licence notes). Open-source toolchain (GHDL, Yosys, nextpnr) or Gowin EDA.
 * Firmware: `SID6581`, `YM2149`, `POKEY`, `AudioMixer`, `SIDPlayer`, `YMPlayer`, and the optional `PapilioAudioOS` command line.
@@ -93,10 +93,16 @@ PapilioAudioOS audioOs(&sid, &ym, &pokey, &mixer);   // registers the 'audio' co
 | `audio volume <0-255>` | master volume |
 | `audio mute [0\|1]` | mute (1) or unmute (0) |
 | `audio stop` | silence all chips |
+| `audio gain <unity\|half>` | output gain: unity (default, twice as loud as 0.2) or half |
+| `audio boost <1\|2\|4\|8>` | boost the SID swing (the limiter clips a loud mix) |
+| `audio out <jack\|pcm\|both>` | which outputs are on |
+| `audio capture [mix\|sid\|ym\|pokey] [length] [threshold]` | record up to 4096 samples (48 kHz) and print them as base64 with peak and average |
 | `audio help` | list the commands |
 | `audio tutorial` | step-by-step guide for people (hidden from machine mode) |
 
-The same commands are what an AI assistant calls through the Papilio Loader MCP (`audio_sid`, `audio_status`, ...). The example `examples/AudioCLI` shows both modes in one sketch.
+`audio capture` prints five lines: `CAPTURE source=... rate=48000 samples=N status=0x.. clip=0|1 trigger=now|threshold`, `PEAK n`, `AVG n`, `DATA <base64>` (signed 16-bit little-endian samples) and `END`. With a threshold the capture waits for the signal to rise through it (two seconds at most).
+
+The same commands are what an AI assistant calls through the Papilio Loader MCP (`audio_sid`, `audio_status`, `audio_capture`, ...). The example `examples/AudioCLI` shows both modes in one sketch.
 
 ## Examples
 
@@ -146,8 +152,8 @@ python run_all_tests.py            # simulations (needs Icarus Verilog and GHDL)
 python run_all_tests.py --sim-only
 ```
 
-* `tests/sim`: mixer and DAC unit test, and a system test that drives the real top module over the bus and checks the pitch and level of the SID, YM2149 and POKEY.
-* `tests/hw`: reference FPGA design and an ESP32 test that plays a tone from each chip and reads the level meter.
+* `tests/sim`: mixer and DAC unit test (gain, boost, limiter), PCM port test (48 000 samples per second), capture buffer test (triggers, sources, read-out, PEAK, AVG) and a system test that drives the real top module over the bus and checks the pitch, level, gain, PCM samples and captures of the SID, YM2149 and POKEY.
+* `tests/hw`: reference FPGA design and an ESP32 test that plays a tone from each chip, reads the level meter and records each chip with the capture buffer.
 
 ## Licence
 

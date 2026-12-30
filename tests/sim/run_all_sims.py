@@ -2,9 +2,13 @@
 """
 Run the papilio_wishbone_audio simulations with Icarus Verilog (iverilog / vvp).
 
-  tb_papilio_audio_mixer  mixer and sigma-delta DAC (plain Verilog)
-  tb_papilio_audio_wb     the canonical top: bus accesses, SID 6581, YM2149 and POKEY audio
+  tb_papilio_audio_mixer    mixer (gain, SID boost, limiter) and sigma-delta DAC (plain Verilog)
+  tb_papilio_audio_pcm      48 kHz PCM port: rate (48 000 per second), values, tone, pcm_on
+  tb_papilio_audio_capture  capture buffer: triggers, source select, readout, PEAK, AVG
+  tb_papilio_audio_wb       the canonical top: bus accesses, SID 6581, YM2149 and POKEY audio,
+                            gain and boost, PCM port and capture over the bus
 
+The tests run in parallel (the PCM rate test simulates one second of the 27 MHz clock).
 The SID, YM2149 and POKEY cores are VHDL. They are converted to Verilog in a temporary
 folder with GHDL, the same way the Papilio build does it, and the result is not kept.
 If GHDL is not installed the system test is skipped (exit code 2 unless --allow-skip).
@@ -21,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -30,7 +35,8 @@ SID_FILES = ["sid_components.vhd", "sid_coeffs.vhd", "sid_filters.vhd", "sid_voi
              "sid_6581.vhd", "wb_sid6581_simple.vhd"]
 YM_FILES = ["wb_ym2149_simple.vhd"]
 POKEY_FILES = ["wb_pokey_simple.vhd"]
-CORE_VERILOG = ["papilio_audio_wb.v", "papilio_audio_mixer.v", "papilio_audio_dac.v"]
+CORE_VERILOG = ["papilio_audio_wb.v", "papilio_audio_mixer.v", "papilio_audio_dac.v",
+                "papilio_audio_pcm.v", "papilio_audio_decim.v", "papilio_audio_capture.v"]
 
 
 def find_tool(name):
@@ -60,18 +66,16 @@ def run(cmd, **kw):
 
 
 def vvp_test(iverilog, vvp, tmp, name, sources):
+    """Compile and run one testbench. Returns (passed, output); the caller prints the output."""
     out = tmp / (name + ".vvp")
     r = run([iverilog, "-g2012", "-o", str(out), *map(str, sources)])
     if r.returncode != 0:
-        print(r.stdout + r.stderr)
-        return False
+        return False, r.stdout + r.stderr
     try:
-        r = run([vvp, str(out)], timeout=900)
+        r = run([vvp, str(out)], timeout=1800)
     except subprocess.TimeoutExpired:
-        print(f"FAIL {name}: simulation timed out after 900 s")
-        return False
-    print(r.stdout)
-    return r.returncode == 0 and f"PASS {name}" in r.stdout
+        return False, f"FAIL {name}: simulation timed out after 1800 s"
+    return r.returncode == 0 and f"PASS {name}" in r.stdout, r.stdout
 
 
 def ghdl_to_verilog(ghdl, files, top, out):
@@ -109,19 +113,34 @@ def main():
     results = {}
     tmp = Path(tempfile.mkdtemp(prefix="papilio_audio_sim_"))
     try:
-        print("=== tb_papilio_audio_mixer ===")
-        results["mixer+dac"] = vvp_test(iverilog, vvp, tmp, "tb_papilio_audio_mixer", [
+        jobs = {}
+        pool = ThreadPoolExecutor(max_workers=4)
+        jobs["mixer+dac"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_mixer", [
             HERE / "tb_papilio_audio_mixer.v", GATEWARE / "papilio_audio_mixer.v", GATEWARE / "papilio_audio_dac.v"])
-        print("=== tb_papilio_audio_wb (SID + YM2149 + bus) ===")
+        jobs["pcm"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_pcm", [
+            HERE / "tb_papilio_audio_pcm.v", GATEWARE / "papilio_audio_pcm.v", GATEWARE / "papilio_audio_decim.v"])
+        jobs["capture"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_capture", [
+            HERE / "tb_papilio_audio_capture.v", GATEWARE / "papilio_audio_capture.v",
+            GATEWARE / "papilio_audio_pcm.v", GATEWARE / "papilio_audio_decim.v"])
         if not ghdl:
-            print("SKIPPED: GHDL not found (winget install ghdl.ghdl.ucrt64.mcode)")
+            print("SKIPPED tb_papilio_audio_wb: GHDL not found (winget install ghdl.ghdl.ucrt64.mcode)")
             results["system"] = None
         else:
             ok = (ghdl_to_verilog(ghdl, SID_FILES, "wb_sid6581_simple", tmp / "sid.v") and
                   ghdl_to_verilog(ghdl, YM_FILES, "wb_ym2149_simple", tmp / "ym.v") and
                   ghdl_to_verilog(ghdl, POKEY_FILES, "wb_pokey_simple", tmp / "pokey.v"))
-            results["system"] = ok and vvp_test(iverilog, vvp, tmp, "tb_papilio_audio_wb", [
-                HERE / "tb_papilio_audio_wb.v", HERE / "bufg_sim.v", *[GATEWARE / f for f in CORE_VERILOG], tmp / "sid.v", tmp / "ym.v", tmp / "pokey.v"])
+            if ok:
+                jobs["system"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_wb", [
+                    HERE / "tb_papilio_audio_wb.v", HERE / "bufg_sim.v", *[GATEWARE / f for f in CORE_VERILOG],
+                    tmp / "sid.v", tmp / "ym.v", tmp / "pokey.v"])
+            else:
+                results["system"] = False
+        for name, job in jobs.items():
+            ok, output = job.result()
+            print(f"=== {name} ===")
+            print(output)
+            results[name] = ok
+        pool.shutdown()
     finally:
         if "--keep" not in sys.argv:
             shutil.rmtree(tmp, ignore_errors=True)

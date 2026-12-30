@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-// Unit test: papilio_audio_mixer and papilio_audio_dac
+// Unit test: papilio_audio_mixer (gain, SID boost, limiter) and papilio_audio_dac
 module tb_papilio_audio_mixer;
     reg clk = 0;
     always #10 clk = ~clk;
@@ -7,6 +7,9 @@ module tb_papilio_audio_mixer;
     reg [17:0] a, b, c;
     reg [7:0] ctrl, master, va, vb, vc;
     wire [17:0] out;
+    wire        clip;
+    reg         unity = 0;
+    reg  [1:0]  boost = 0;
     integer errors = 0;
 
     // Watchdog: a hung testbench ends as a failure instead of running forever.
@@ -17,7 +20,7 @@ module tb_papilio_audio_mixer;
     end
 
     papilio_audio_mixer dut (.clk(clk), .rst(rst), .a_in(a), .b_in(b), .c_in(c), .ctrl(ctrl),
-                             .master(master), .vol_a(va), .vol_b(vb), .vol_c(vc), .out(out));
+                             .master(master), .vol_a(va), .vol_b(vb), .vol_c(vc), .unity(unity), .a_boost(boost), .out(out), .clip(clip));
 
     task check(input [511:0] name, input [17:0] got, input [17:0] want, input [17:0] tol);
         reg [17:0] d;
@@ -27,6 +30,15 @@ module tb_papilio_audio_mixer;
                 $display("FAIL %0s: got %0d want %0d (+-%0d)", name, got, want, tol);
                 errors = errors + 1;
             end else $display("ok   %0s: %0d", name, got);
+        end
+    endtask
+
+    task check_clip(input [511:0] name, input want);
+        begin
+            if (clip !== want) begin
+                $display("FAIL %0s: clip = %b want %b", name, clip, want);
+                errors = errors + 1;
+            end else $display("ok   %0s: clip = %b", name, clip);
         end
     endtask
 
@@ -54,6 +66,7 @@ module tb_papilio_audio_mixer;
         ctrl = 8'h0F; master = 8'hFF; va = 8'hFF; vb = 8'hFF; vc = 8'hFF;
         repeat (4) @(posedge clk); rst = 0;
         repeat (4) @(posedge clk);
+        // ---- half gain (unity = 0, the 0.2 behaviour)
         // each input at half weight, volumes 255/256 and master 255/256
         check("all three, full", out, ((200000*255/256)/2 + (100000*255/256)/2 + (40000*255/256)/2) * 255/256, 6);
         va = 8'h80;      repeat (3) @(posedge clk);
@@ -78,6 +91,59 @@ module tb_papilio_audio_mixer;
         check("mixer disabled", out, 18'h20000, 0);
         ctrl = 8'h0F; master = 8'h00; repeat (3) @(posedge clk);
         check("master zero", out, 18'd0, 0);
+
+        // ---- unity gain: each chip at full weight (>>8)
+        unity = 1; a = 18'd100000; b = 18'd50000; c = 18'd20000; ctrl = 8'h0F; master = 8'hFF; repeat (3) @(posedge clk);
+        check("unity: all three", out, ((100000*255/256) + (50000*255/256) + (20000*255/256)) * 255/256, 6);
+        check_clip("unity: no clip when the sum fits", 0);
+        ctrl = 8'h03; repeat (3) @(posedge clk);
+        check("unity: sid only", out, (100000*255/256) * 255/256, 6);
+        // The boost works on the SID's AC part: the DC tracker starts at mid-scale after a reset
+        rst = 1; repeat (2) @(posedge clk); rst = 0; repeat (2) @(posedge clk);
+        // silence (a = 0x20000) comes out as mid-scale at any boost
+        a = 18'h20000; boost = 2'd3; repeat (3) @(posedge clk);
+        check("unity: silent sid stays at mid-scale with boost x8", out, 130560 * 255 / 256, 6);
+        // boost multiplies the swing around mid-scale
+        a = 18'h20000 + 4000; boost = 2'd0; repeat (3) @(posedge clk);
+        check("boost x1", out, (130560 + (4000*255/256)) * 255/256, 6);
+        boost = 2'd1; repeat (3) @(posedge clk);
+        check("boost x2", out, (130560 + (4000*255/256)*2) * 255/256, 8);
+        boost = 2'd2; repeat (3) @(posedge clk);
+        check("boost x4", out, (130560 + (4000*255/256)*4) * 255/256, 12);
+        boost = 2'd3; repeat (3) @(posedge clk);
+        check("boost x8", out, (130560 + (4000*255/256)*8) * 255/256, 20);
+        a = 18'h20000 - 4000; repeat (3) @(posedge clk);
+        check("boost x8, negative swing", out, (130560 - (4000*255/256)*8) * 255/256, 20);
+        // half gain with boost: weight halves, boost still applies
+        unity = 0; a = 18'h20000 + 4000; boost = 2'd2; repeat (3) @(posedge clk);
+        check("half gain, boost x4", out, (65280 + ((4000*255/256)/2)*4) * 255/256, 12);
+        // the limiter clips on both sides and never wraps
+        unity = 1; boost = 2'd3; a = 18'h20000 + 40000; repeat (3) @(posedge clk);
+        check("boost x8 over full scale clips high", out, 18'h3FFFF * 255 / 256, 4);
+        check_clip("clip flag on over-range", 1);
+        a = 18'h20000 - 40000; repeat (3) @(posedge clk);
+        check("boost x8 under zero clips low", out, 18'd0, 0);
+        check_clip("clip flag on under-range", 1);
+        boost = 2'd0; a = 18'h3FFFF; b = 18'h3FFFF; c = 18'h3FFFF; ctrl = 8'h0F; repeat (3) @(posedge clk);
+        check("unity: three full-scale inputs clip, not wrap", out, 18'h3FFFF * 255 / 256, 4);
+        check_clip("unity: clip flag, three loud inputs", 1);
+        a = 18'd200000; b = 18'd100000; c = 18'd40000; ctrl = 8'h8F; repeat (3) @(posedge clk);
+        check("unity: mute", out, 18'h20000, 0);
+        check_clip("unity: no clip flag while muted", 0);
+        // DC removal: a SID that sits on a DC level (volume 15 puts it at about 35000) is boosted
+        // about its own level, not about mid-scale. The tracker needs a few time constants.
+        rst = 1; repeat (2) @(posedge clk); rst = 0;
+        ctrl = 8'h03; unity = 1; boost = 2'd2; a = 18'd35000; repeat (3000000) @(posedge clk);   // 11 time constants
+        check("boost x4 with a SID DC level: silent SID settles to mid-scale", out, 130560 * 255 / 256, 400);
+        // a square wave about that level: +-4000 around 35000 comes out as +-16000 around mid-scale
+        a = 18'd39000; repeat (3) @(posedge clk);
+        check("boost x4, SID square top, DC removed", out, (130560 + 4000*255/256*4) * 255/256, 400);
+        a = 18'd31000; repeat (3) @(posedge clk);
+        check("boost x4, SID square bottom, DC removed", out, (130560 - 4000*255/256*4) * 255/256, 400);
+        boost = 2'd0; repeat (3) @(posedge clk);
+        check("x1 passes the SID DC level unchanged (negative swing about mid-scale)", out, (130560 + ((31000 - 131072)*255/256)) * 255/256, 6);
+        rst = 1; repeat (2) @(posedge clk); rst = 0;
+        ctrl = 8'h0F; unity = 0; boost = 0;
 
         dac_density(18'h00000, 0);
         dac_density(18'h10000, 250);
