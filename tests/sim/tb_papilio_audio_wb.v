@@ -81,6 +81,7 @@ module tb_papilio_audio_wb;
     task measure(input integer which, input integer ms);   // which: 0 SID, 1 YM, 2 POKEY, 3 mixed
         integer n, t;
         begin
+            repeat (16) @(posedge clk);          // a new setting needs the pipeline of the mixer to flush
             vmin = 262143; vmax = 0; ncross = 0;
             // first pass: range (ms/2), second pass: crossings of the mid level
             for (t = 0; t < ms * 27000 / 2; t = t + 1) begin
@@ -129,8 +130,9 @@ module tb_papilio_audio_wb;
                 if (dut.pcm_valid) begin
                     if (pcm_n < 2048) pcm_buf[pcm_n] = dut.pcm_l;
                     pcm_n = pcm_n + 1;
-                    if (dut.pcm_l < pcm_min) pcm_min = dut.pcm_l;
-                    if (dut.pcm_l > pcm_max) pcm_max = dut.pcm_l;
+                    // the first sample is the average of a window that began before the measurement: skip it
+                    if (pcm_n > 1 && dut.pcm_l < pcm_min) pcm_min = dut.pcm_l;
+                    if (pcm_n > 1 && dut.pcm_l > pcm_max) pcm_max = dut.pcm_l;
                     if (dut.pcm_l !== dut.pcm_r) pcm_bad = pcm_bad + 1;
                 end
             end
@@ -144,7 +146,7 @@ module tb_papilio_audio_wb;
 
     // ---- capture over the bus: source (0 mix, 1 SID, 2 YM, 3 POKEY), 1024 samples, immediate,
     //      then read with 32-bit reads: min, max, rising zero crossings of the signal around its mean
-    integer cap_min, cap_max, cap_cross, cap_zero;
+    integer cap_min, cap_max, cap_cross, cap_zero, cap_mean;
     integer cap_buf [0:1023];
     task capture_bus(input integer source);
         integer j, polls;
@@ -167,7 +169,7 @@ module tb_papilio_audio_wb;
             end
             sumv = 0; cap_zero = 0;
             for (j = 0; j < 1024; j = j + 1) begin sumv = sumv + cap_buf[j]; if (cap_buf[j] == 0) cap_zero = cap_zero + 1; end
-            mean = sumv / 1024;
+            mean = sumv / 1024; cap_mean = mean;
             cap_min = 32767; cap_max = -32768; cap_cross = 0;
             for (j = 0; j < 1024; j = j + 1) begin
                 if (cap_buf[j] < cap_min) cap_min = cap_buf[j];
@@ -186,10 +188,10 @@ module tb_papilio_audio_wb;
         // --- identification and reset values of the mixer
         expect8("ID", 16'h0070, 8'hA1);
         expect8("version",        16'h0071, 8'h02);
-        expect8("MIXCFG reset",   16'h0067, 8'h31);
+        expect8("MIXCFG reset",   16'h0067, 8'h39);
         wb_write(16'h0067, 8'hFF);
-        expect8("MIXCFG keeps only bits 0,1,2,4,5", 16'h0067, 8'h37);
-        wb_write(16'h0067, 8'h31);
+        expect8("MIXCFG keeps only bits 0 to 5", 16'h0067, 8'h3F);
+        wb_write(16'h0067, 8'h39);
         expect8("CAP_CTRL reset", 16'h0030, 8'h00);
         expect8("CAP_STATUS reset", 16'h0031, 8'h00);
         expect8("CAP_LEN reset low byte", 16'h0034, 8'h00);
@@ -256,7 +258,7 @@ module tb_papilio_audio_wb;
         wb_read(16'h0231);
         if (!rdata[3]) begin $display("FAIL CLIP status bit not set after a clipping mix"); errors = errors + 1; end
         else $display("ok   CAP_STATUS CLIP bit set by the limiter");
-        wb_write(16'h0067, 8'h31);            // back to the reset value
+        wb_write(16'h0067, 8'h39);            // back to the reset value
 
         // --- PCM port: the SID tone as 48 kHz samples
         $display("re-measured mixer swing (unity, boost x1): %0d", span_unity);
@@ -307,6 +309,9 @@ module tb_papilio_audio_wb;
         $display("capture YM2149: range %0d..%0d, %0d rising crossings in 21.3 ms (488 Hz = ~10.4)", cap_min, cap_max, cap_cross);
         if (cap_cross < 9 || cap_cross > 12) begin $display("FAIL YM2149 capture pitch"); errors = errors + 1; end
         if ((cap_max - cap_min) < 5000) begin $display("FAIL YM2149 capture does not move"); errors = errors + 1; end
+        $display("capture YM2149: mean %0d (DC removed: close to 0, the raw chip would read about -16000)", cap_mean);
+        if (cap_mean > 3000 || cap_mean < -3000) begin $display("FAIL YM2149 capture still has its DC (mean %0d)", cap_mean); errors = errors + 1; end
+        else $display("ok   YM2149 capture is centred (mean %0d)", cap_mean);
         wb_read(16'h0266);
         $display("YM2149 level register = %0d", rdata);
         if ((^rdata === 1'bx) || (rdata < 10)) begin $display("FAIL level register with YM2149 playing"); errors = errors + 1; end
@@ -325,6 +330,9 @@ module tb_papilio_audio_wb;
         $display("capture POKEY: range %0d..%0d, %0d rising crossings in 21.3 ms (444 Hz = ~9.5)", cap_min, cap_max, cap_cross);
         if (cap_cross < 8 || cap_cross > 11) begin $display("FAIL POKEY capture pitch"); errors = errors + 1; end
         if ((cap_max - cap_min) < 5000) begin $display("FAIL POKEY capture does not move"); errors = errors + 1; end
+        $display("capture POKEY: mean %0d", cap_mean);
+        if (cap_mean > 3000 || cap_mean < -3000) begin $display("FAIL POKEY capture still has its DC (mean %0d)", cap_mean); errors = errors + 1; end
+        else $display("ok   POKEY capture is centred (mean %0d)", cap_mean);
         wb_read(16'h0266);
         $display("POKEY level register = %0d", rdata);
         if ((^rdata === 1'bx) || (rdata < 10)) begin $display("FAIL level register with POKEY playing"); errors = errors + 1; end
@@ -348,18 +356,18 @@ module tb_papilio_audio_wb;
         wb_write(16'h0260, 8'h0F);            // unmute, all three chips on (the POKEY is playing)
         // MIXCFG output switches: jack off feeds mid-scale to the DAC, PCM off sends zeros but keeps the strobe
         repeat (2000) @(posedge clk);
-        wb_write(16'h0067, 8'h21);            // jack off
+        wb_write(16'h0067, 8'h29);            // jack off
         repeat (10) @(posedge clk);
         if (dut.u_dac.data_in !== 18'h20000) begin $display("FAIL jack off: DAC input 0x%0h", dut.u_dac.data_in); errors = errors + 1; end
         else $display("ok   jack off: DAC gets mid-scale");
         measure_pcm(6);
         if (pcm_n < 285 || pcm_max - pcm_min < 500) begin $display("FAIL PCM with the jack off: %0d samples, range %0d..%0d", pcm_n, pcm_min, pcm_max); errors = errors + 1; end
         else $display("ok   PCM keeps running with the jack off (%0d samples, range %0d..%0d)", pcm_n, pcm_min, pcm_max);
-        wb_write(16'h0067, 8'h11);            // jack on, PCM off
+        wb_write(16'h0067, 8'h19);            // jack on, PCM off
         measure_pcm(6);
         if (pcm_n < 285 || pcm_min !== 0 || pcm_max !== 0) begin $display("FAIL PCM off: %0d samples, range %0d..%0d", pcm_n, pcm_min, pcm_max); errors = errors + 1; end
         else $display("ok   PCM off: %0d samples, all zero, pcm_valid keeps running", pcm_n);
-        wb_write(16'h0067, 8'h31);
+        wb_write(16'h0067, 8'h39);
         if (aud_t !== aud_r) begin $display("FAIL left/right differ"); errors = errors + 1; end
 
         if (errors == 0) $display("PASS tb_papilio_audio_wb");

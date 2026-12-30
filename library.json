@@ -301,7 +301,7 @@
         {
           "offset": 103,
           "name": "MIXCFG",
-          "description": "Gain and outputs: bit0 unity gain (1, >>8) or half gain (0, >>9), bits2:1 SID boost x1/x2/x4/x8, bit4 jack on, bit5 PCM on. Reset 0x31"
+          "description": "Gain and outputs: bit0 unity gain (1, >>8) or half gain (0, >>9), bits2:1 SID boost x1/x2/x4/x8, bit3 remove the DC of the SID, YM2149 and POKEY, bit4 jack on, bit5 PCM on. Reset 0x39"
         },
         {
           "offset": 112,

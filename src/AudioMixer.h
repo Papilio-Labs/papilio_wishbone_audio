@@ -31,9 +31,10 @@
 #define MIXCFG_UNITY_GAIN       0x01    // 1 = unity gain (>>8), 0 = half gain (>>9, the 0.2 level)
 #define MIXCFG_BOOST_SHIFT      1       // bits 2:1 SID boost: x1, x2, x4, x8
 #define MIXCFG_BOOST_MASK       0x06
+#define MIXCFG_DC_REMOVE        0x08    // 1 = remove the DC of the YM2149 and POKEY (a tone is centred on zero)
 #define MIXCFG_JACK_ON          0x10    // audio jack output
 #define MIXCFG_PCM_ON           0x20    // PCM port (off sends zeros, pcm_valid keeps running)
-#define MIXCFG_RESET            0x31    // unity gain, boost x1, jack on, PCM on
+#define MIXCFG_RESET            0x39    // unity gain, boost x1, DC removal on, jack on, PCM on
 
 // Capture registers, offsets from the audio block base (0x0230 in slot 2). The mixer base is
 // block base + 0x60, so the capture base is the mixer base - AUDIO_CAP_FROM_MIXER.
@@ -179,6 +180,14 @@ public:
      * @return True when the value was accepted
      */
     bool setSidBoost(uint8_t boost);
+
+    /**
+     * @brief Remove the DC level of the YM2149 and the POKEY
+     * @param on True (the default) mixes only their swing around a slowly tracked DC level, so a
+     *           silent chip adds nothing and a tone is centred (PCM, capture and the mix); false mixes
+     *           the raw unipolar output as library 0.2 did
+     */
+    void setDcRemoval(bool on);
 
     /**
      * @brief Switch the outputs

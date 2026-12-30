@@ -44,7 +44,9 @@ static void check(const char* what, uint32_t got, uint32_t want) {
 }
 
 static void checkLevel(const char* what, bool wantSound) {
-  delay(30);                                  // let the 9.7 ms window pass twice
+  // two 9.7 ms windows; after a tone stops the YM2149/POKEY DC trackers (time constant 9.7 ms) need
+  // about 100 ms to follow the chip back to zero
+  delay(wantSound ? 30 : 150);
   uint8_t level = wishboneRead8(LEVEL_REG);
   bool ok = wantSound ? (level >= 10) : (level == 0);
   if (ok) gPass++; else gFail++;
@@ -88,7 +90,7 @@ static void runTests() {
 
   mixer.begin();
   check("mixer control", mixer.readReg(MIXER_REG_CONTROL), 0x0F);
-  check("mixer config (unity gain, jack and PCM on)", mixer.getConfig(), 0x31);
+  check("mixer config (unity gain, DC removal, jack and PCM on)", mixer.getConfig(), 0x39);
   mixer.setMasterVolume(200);
   check("mixer master readback", mixer.readReg(MIXER_REG_MASTER_VOL), 200);
   mixer.setMasterVolume(255);

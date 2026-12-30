@@ -16,7 +16,7 @@ If GHDL is not installed the system test is skipped (exit code 2 unless --allow-
 Tools are looked up on PATH, then in the OSS CAD Suite (OSS_CAD_SUITE or C:/oss-cad-suite),
 then GHDL in the winget folder.
 
-Usage:  python run_all_sims.py [--allow-skip] [--keep]
+Usage:  python run_all_sims.py [--allow-skip] [--keep] [--only mixer|pcm|capture|system]
 License: GPL-3.0
 """
 import os
@@ -115,14 +115,23 @@ def main():
     try:
         jobs = {}
         pool = ThreadPoolExecutor(max_workers=4)
-        jobs["mixer+dac"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_mixer", [
+        only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
+
+        def want(name):
+            return only is None or name.startswith(only)
+        if want("mixer"):
+          jobs["mixer+dac"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_mixer", [
             HERE / "tb_papilio_audio_mixer.v", GATEWARE / "papilio_audio_mixer.v", GATEWARE / "papilio_audio_dac.v"])
-        jobs["pcm"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_pcm", [
+        if want("pcm"):
+          jobs["pcm"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_pcm", [
             HERE / "tb_papilio_audio_pcm.v", GATEWARE / "papilio_audio_pcm.v", GATEWARE / "papilio_audio_decim.v"])
-        jobs["capture"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_capture", [
+        if want("capture"):
+          jobs["capture"] = pool.submit(vvp_test, iverilog, vvp, tmp, "tb_papilio_audio_capture", [
             HERE / "tb_papilio_audio_capture.v", GATEWARE / "papilio_audio_capture.v",
             GATEWARE / "papilio_audio_pcm.v", GATEWARE / "papilio_audio_decim.v"])
-        if not ghdl:
+        if not want("system"):
+            pass
+        elif not ghdl:
             print("SKIPPED tb_papilio_audio_wb: GHDL not found (winget install ghdl.ghdl.ucrt64.mcode)")
             results["system"] = None
         else:
