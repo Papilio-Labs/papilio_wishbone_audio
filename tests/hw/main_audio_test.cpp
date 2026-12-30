@@ -56,8 +56,9 @@ static int16_t capBuf[1024];
 // Record 1024 samples (21 ms) of `src`, check the swing and the pitch (rising crossings of the mean).
 // wantHz = 0 means the capture must be silent (all samples equal).
 static void checkCapture(const char* what, AudioCaptureSource src, int wantHz) {
-  mixer.peak();                                   // clear the peak
   mixer.captureArm(src, false, 0, 1024);
+  mixer.peak();                                   // clear the peak after the arm: until the source switch is done PEAK still
+                                                  // sees the old source (a silent YM2149 or POKEY reads -32768, it is unipolar)
   unsigned long t0 = millis();
   while (!mixer.captureDone() && millis() - t0 < 500) delay(2);
   bool done = mixer.captureDone();

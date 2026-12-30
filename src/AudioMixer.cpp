@@ -154,6 +154,9 @@ void AudioMixer::captureArm(AudioCaptureSource source, bool threshold, int16_t t
     // source and trigger mode are set by the same write that arms
     writeCap8(CAP_REG_CTRL, 0x01 | (threshold ? 0x02 : 0x00) | ((uint8_t)source << 2));
     _capPos = 0;                                                  // ARM resets the read pointer
+    // PEAK and the CLIP flag run all the time, so they still hold the old source until the source switch
+    // is done (the gateware drops the two windows around it). Read PEAK once now to start them afresh.
+    wishboneRead16(capBase() + CAP_REG_PEAK);
 }
 
 uint16_t AudioMixer::captureLength() {
