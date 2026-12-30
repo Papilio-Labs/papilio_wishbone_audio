@@ -107,7 +107,7 @@ To move the block to another slot, change the number in `SLOT_CONNECT` and compi
 - `enableSID(on)`, `enableYM2149(on)`, `enablePOKEY(on)`
 - `setSIDVolume(v)`, `setYM2149Volume(v)`, `setPOKEYVolume(v)` (0-255)
 - `writeReg(addr, data)`, `readReg(addr)`; register `0x66` is the level meter (peak-to-peak of the mixed signal, 0 = silence), `level()` reads it
-- Gain and outputs (gateware version 2): `setGain(unity)` (unity is the default and twice as loud as library 0.2; `false` gives the old level), `setSidBoost(1|2|4|8)` (multiplies the SID swing after removing its DC level, the limiter clips), `setOutputs(jack, pcm)`, `setDcRemoval(on)` (on by default: the DC of the YM2149 and POKEY is removed so PCM and capture are zero-mean), `getConfig()`
+- Gain and outputs (gateware version 2): `setGain(unity)` (unity is the default and twice as loud as library 0.2; `false` gives the old level), `setSidBoost(1|2|4|8)` (multiplies the SID swing after removing its DC level, the limiter clips), `setOutputs(jack, pcm)`, `setDcRemoval(on)` (on by default: the DC of the SID, YM2149 and POKEY is removed so PCM and capture are zero-mean), `getConfig()`
 - Capture buffer: `captureArm(source, threshold, thresh, length)` with `CAP_SOURCE_MIX|SID|YM|POKEY`, `captureDone()`, `captureStatus()`, `captureRead(buf, count)` (signed 16-bit, 48 kHz, up to 4096 samples, read with 32-bit bus reads), `peak()` (clears), `average()`
 
 ## Players

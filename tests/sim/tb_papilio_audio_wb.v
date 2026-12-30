@@ -81,6 +81,7 @@ module tb_papilio_audio_wb;
     task measure(input integer which, input integer ms);   // which: 0 SID, 1 YM, 2 POKEY, 3 mixed
         integer n, t;
         begin
+            repeat (16) @(posedge clk);          // a new setting needs the pipeline of the mixer to flush
             vmin = 262143; vmax = 0; ncross = 0;
             // first pass: range (ms/2), second pass: crossings of the mid level
             for (t = 0; t < ms * 27000 / 2; t = t + 1) begin
@@ -129,8 +130,9 @@ module tb_papilio_audio_wb;
                 if (dut.pcm_valid) begin
                     if (pcm_n < 2048) pcm_buf[pcm_n] = dut.pcm_l;
                     pcm_n = pcm_n + 1;
-                    if (dut.pcm_l < pcm_min) pcm_min = dut.pcm_l;
-                    if (dut.pcm_l > pcm_max) pcm_max = dut.pcm_l;
+                    // the first sample is the average of a window that began before the measurement: skip it
+                    if (pcm_n > 1 && dut.pcm_l < pcm_min) pcm_min = dut.pcm_l;
+                    if (pcm_n > 1 && dut.pcm_l > pcm_max) pcm_max = dut.pcm_l;
                     if (dut.pcm_l !== dut.pcm_r) pcm_bad = pcm_bad + 1;
                 end
             end

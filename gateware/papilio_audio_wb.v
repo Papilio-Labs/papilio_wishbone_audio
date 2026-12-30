@@ -192,7 +192,7 @@ module papilio_audio_wb (
     wire        pcm_on     = mix_cfg[5];
 
     wire [17:0] mixed;
-    wire [17:0] ym_ac, pokey_ac;
+    wire [17:0] sid_ac, ym_ac, pokey_ac;
     wire        mix_clip;
     papilio_audio_mixer u_mix (
         .clk(clk), .rst(rst),
@@ -200,7 +200,7 @@ module papilio_audio_wb (
         .ctrl(mix_ctrl), .master(mix_master),
         .vol_a(mix_vol_sid), .vol_b(mix_vol_ym), .vol_c(mix_vol_pokey),
         .unity(gain_unity), .a_boost(sid_boost), .dcrm(dc_remove),
-        .b_ac(ym_ac), .c_ac(pokey_ac),
+        .a_ac(sid_ac), .b_ac(ym_ac), .c_ac(pokey_ac),
         .out(mixed), .clip(mix_clip)
     );
 
@@ -239,7 +239,7 @@ module papilio_audio_wb (
     papilio_audio_capture u_cap (
         .clk(clk), .rst(rst),
         .tick(pcm_tick), .n(pcm_n), .mix_avg(mix_avg), .mix_valid(mix_avg_valid), .mix_clip(mix_clip),
-        .sid_in(sid_audio), .ym_in(dc_remove ? ym_ac : ym_audio), .pokey_in(dc_remove ? pokey_ac : pokey_audio),
+        .sid_in(dc_remove ? sid_ac : sid_audio), .ym_in(dc_remove ? ym_ac : ym_audio), .pokey_in(dc_remove ? pokey_ac : pokey_audio),
         .reg_adr(wb_adr_i[3:0]),
         .wr(ack_set & sel_cap & wb_we_i), .wdata(wb_dat_i[15:0]), .wsel(wb_sel_i[1:0]),
         .rd(ack_set & sel_cap & ~wb_we_i), .rsel(wb_sel_i),

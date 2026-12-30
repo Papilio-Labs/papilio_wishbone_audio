@@ -69,7 +69,7 @@ void PapilioAudioOS::registerCommands() {
     PapilioOS.registerCommand("audio", "gain",     handleGain,     "Set the output gain: audio gain unity", gainArg, 1, false);
     PapilioOS.registerCommand("audio", "boost",    handleBoost,    "Boost the SID swing x1, x2, x4 or x8: audio boost 4", boostArg, 1, false);
     PapilioOS.registerCommand("audio", "out",      handleOut,      "Choose the outputs: audio out both", outArg, 1, false);
-    PapilioOS.registerCommand("audio", "dc",       handleDc,       "Remove the DC of the YM2149 and POKEY: audio dc on", dcArg, 1, false);
+    PapilioOS.registerCommand("audio", "dc",       handleDc,       "Remove the DC of the three chips: audio dc on", dcArg, 1, false);
     PapilioOS.registerCommand("audio", "capture",  handleCapture,  "Record up to 4096 samples and print them as base64 with peak and average: audio capture sid", captureArgs, 3, false);
     PapilioOS.registerCommand("audio", "caparm",   handleCapArm,   "Arm a capture and return at once (for tools): audio caparm sid 4096", captureArgs, 3, false);
     PapilioOS.registerCommand("audio", "capstatus", handleCapStatus, "State, peak, average and clip of the capture", nullptr, 0, true);
@@ -116,7 +116,7 @@ void PapilioAudioOS::handleHelp(int argc, char** argv) {
     PapilioOS.out().println("  audio gain <unity|half>              - Output gain (unity = twice the 0.2 level)");
     PapilioOS.out().println("  audio boost <1|2|4|8>                - Boost the SID swing (the limiter clips a loud mix)");
     PapilioOS.out().println("  audio out <jack|pcm|both>            - Which outputs are on");
-    PapilioOS.out().println("  audio dc <on|off>                    - Remove the DC of the YM2149 and POKEY (default on)");
+    PapilioOS.out().println("  audio dc <on|off>                    - Remove the DC of the SID, YM2149 and POKEY (default on)");
     PapilioOS.out().println("  audio capture [mix|sid|ym|pokey] [length] [threshold] - Record up to 4096 samples (48 kHz), print base64");
     PapilioOS.out().println("  audio caparm | capstatus | capread <offset> <count> - the same in steps (tools: 1200-byte replies)");
     PapilioOS.out().println("\nMIDI note 60 is middle C, 69 is A4 (440 Hz).");
@@ -143,7 +143,7 @@ void PapilioAudioOS::handleStatus(int argc, char** argv) {
                            mx->readReg(MIXER_REG_MASTER_VOL), mx->readReg(MIXER_REG_CH1_VOL),
                            mx->readReg(MIXER_REG_CH2_VOL), mx->readReg(MIXER_REG_CH3_VOL));
     uint8_t cfg = mx->getConfig();
-    PapilioOS.out().printf("  Gain %s, SID boost x%u, YM/POKEY DC removal %s, jack %s, PCM %s, level %u, gateware version %u\n",
+    PapilioOS.out().printf("  Gain %s, SID boost x%u, DC removal %s, jack %s, PCM %s, level %u, gateware version %u\n",
                            (cfg & MIXCFG_UNITY_GAIN) ? "unity" : "half",
                            1u << ((cfg & MIXCFG_BOOST_MASK) >> MIXCFG_BOOST_SHIFT),
                            (cfg & MIXCFG_DC_REMOVE) ? "on" : "off",
@@ -353,7 +353,7 @@ void PapilioAudioOS::handleDc(int argc, char** argv) {
         return;
     }
     _instance->_mixer->setDcRemoval(on);
-    PapilioOS.out().printf("YM2149/POKEY DC removal %s\n", on ? "on" : "off");
+    PapilioOS.out().printf("DC removal %s\n", on ? "on" : "off");
 }
 
 void PapilioAudioOS::handleOut(int argc, char** argv) {

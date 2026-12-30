@@ -44,7 +44,9 @@ static void check(const char* what, uint32_t got, uint32_t want) {
 }
 
 static void checkLevel(const char* what, bool wantSound) {
-  delay(30);                                  // let the 9.7 ms window pass twice
+  // two 9.7 ms windows; after a tone stops the YM2149/POKEY DC trackers (time constant 9.7 ms) need
+  // about 100 ms to follow the chip back to zero
+  delay(wantSound ? 30 : 150);
   uint8_t level = wishboneRead8(LEVEL_REG);
   bool ok = wantSound ? (level >= 10) : (level == 0);
   if (ok) gPass++; else gFail++;

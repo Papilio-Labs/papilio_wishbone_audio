@@ -96,7 +96,7 @@ PapilioAudioOS audioOs(&sid, &ym, &pokey, &mixer);   // registers the 'audio' co
 | `audio gain <unity\|half>` | output gain: unity (default, twice as loud as 0.2) or half |
 | `audio boost <1\|2\|4\|8>` | boost the SID swing (the limiter clips a loud mix) |
 | `audio out <jack\|pcm\|both>` | which outputs are on |
-| `audio dc <on\|off>` | remove the DC of the YM2149 and POKEY (on by default, for clean PCM and capture) |
+| `audio dc <on\|off>` | remove the DC of the three chips (on by default, for clean PCM and capture) |
 | `audio capture [mix\|sid\|ym\|pokey] [length] [threshold]` | record up to 4096 samples (48 kHz) and print them as base64 with peak and average |
 | `audio help` | list the commands |
 | `audio tutorial` | step-by-step guide for people (hidden from machine mode) |
