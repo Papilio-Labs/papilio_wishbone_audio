@@ -76,16 +76,21 @@ module papilio_audio_wb (
 
     // ------------------------------------------------------------ 1 MHz clock
     reg [7:0] div;
-    reg       clk_1mhz;
+    reg       clk_1mhz_r;
+    wire      clk_1mhz;
     always @(posedge clk) begin
         if (rst) begin
             div      <= 8'd0;
-            clk_1mhz <= 1'b0;
+            clk_1mhz_r <= 1'b0;
         end else begin
             div <= (div == CLK_FREQ_MHZ - 1) ? 8'd0 : div + 8'd1;
-            clk_1mhz <= (div < (CLK_FREQ_MHZ / 2));
+            clk_1mhz_r <= (div < (CLK_FREQ_MHZ / 2));
         end
     end
+
+    // Global clock buffer: a fabric-routed divided clock skews and breaks hold timing
+    // once the audio core shares the device with other designs.
+    BUFG u_bufg_1mhz (.I(clk_1mhz_r), .O(clk_1mhz));
 
     // -------------------------------------------------------------------- SID
     wire [7:0]  sid_dat;

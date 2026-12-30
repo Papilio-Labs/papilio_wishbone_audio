@@ -117,7 +117,7 @@ def main():
                   ghdl_to_verilog(ghdl, YM_FILES, "wb_ym2149_simple", tmp / "ym.v") and
                   ghdl_to_verilog(ghdl, POKEY_FILES, "wb_pokey_simple", tmp / "pokey.v"))
             results["system"] = ok and vvp_test(iverilog, vvp, tmp, "tb_papilio_audio_wb", [
-                HERE / "tb_papilio_audio_wb.v", *[GATEWARE / f for f in CORE_VERILOG], tmp / "sid.v", tmp / "ym.v", tmp / "pokey.v"])
+                HERE / "tb_papilio_audio_wb.v", HERE / "bufg_sim.v", *[GATEWARE / f for f in CORE_VERILOG], tmp / "sid.v", tmp / "ym.v", tmp / "pokey.v"])
     finally:
         if "--keep" not in sys.argv:
             shutil.rmtree(tmp, ignore_errors=True)
