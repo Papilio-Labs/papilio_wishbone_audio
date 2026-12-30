@@ -218,7 +218,7 @@ public:
      * @brief Constructor
      * @param baseAddr Base address for SID chip (default 0x30)
      */
-    SID6581(uint16_t baseAddr = 0x30);
+    SID6581(uint16_t baseAddr = 0x0200);
     
     /**
      * @brief Initialize the SID chip

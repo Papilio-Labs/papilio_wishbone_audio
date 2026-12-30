@@ -138,7 +138,7 @@ public:
      * @brief Constructor
      * @param baseAddr Base address for POKEY (default 0x60)
      */
-    POKEY(uint16_t baseAddr = 0x60);
+    POKEY(uint16_t baseAddr = 0x0240);
     
     /**
      * @brief Initialize the POKEY

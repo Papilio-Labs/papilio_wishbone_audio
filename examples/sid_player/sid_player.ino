@@ -8,7 +8,7 @@
  * NOTE: This requires the SID gateware to be loaded into the FPGA.
  * 
  * Hardware:
- *   - Papilio Arcade board with SID gateware
+ *   - Papilio RetroCade board with SID gateware
  *   - Audio output on audio_left/audio_right pins
  */
 
@@ -17,10 +17,12 @@
 #include <Ticker.h>
 
 // SPI pins for ESP32-S3
-#define SPI_SCK   12
-#define SPI_MISO  13
-#define SPI_MOSI  11
-#define SPI_CS    10
+#define SPI_SCK   1      // ESP32 GPIO 1-4 go to the FPGA. Never use GPIO 10-13.
+#define SPI_MOSI  2
+#define SPI_CS    3
+#define SPI_MISO  4
+
+SPIClass fpgaSPI;
 
 // Embedded SID tune - "Layla Mix" by Edwin van Santen
 // From 20th Century Composers (1988)
@@ -50,10 +52,10 @@ void setup() {
     Serial.println("=================================");
     
     // Initialize SPI
-    SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI, SPI_CS);
+    fpgaSPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI, SPI_CS);
     
     // Initialize Wishbone SPI interface
-    wishboneInit(&SPI, SPI_CS);
+    wishboneInit(&fpgaSPI, SPI_CS);
     
     // Initialize player
     player.begin();

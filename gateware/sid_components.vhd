@@ -1,4 +1,18 @@
 -------------------------------------------------------------------------------
+-- LICENCE NOTICE (added by Papilio Labs)
+--
+-- Origin:  SID 6581 VHDL implementation by Jan Derogee (originally published on
+--          the PACE project site, pacedev.net). The filter (sid_filters.vhd) is
+--          by Alvaro Lopes (alvieboy). Both are carried in the ZPUino-HDL NetSID
+--          project, which is where this copy matches.
+-- Terms:   Open source. The author's terms, as recorded in the ZPUino-HDL NetSID
+--          CREDITS file (quoting Jan Derogee): "everyone may use it, when changes
+--          are made make them public for the benefit of all, keeping it open
+--          source". See gateware/README.md, section Licences.
+-- Note:    This file is unchanged from the copy published in alvieboy/ZPUino-HDL
+--          (zpu/hdl/zpuino/contrib/NetSID/src/), apart from this notice.
+-------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
 --
 --                                 SID 6581 (voice)
 --

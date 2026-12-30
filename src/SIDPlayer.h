@@ -1,6 +1,6 @@
 /**
  * @file SIDPlayer.h
- * @brief SID file player for the Papilio Arcade
+ * @brief SID file player for the Papilio RetroCade
  * 
  * Plays .sid (Commodore 64 SID music) files using a 6502 emulator
  * and the SID 6581 gateware.

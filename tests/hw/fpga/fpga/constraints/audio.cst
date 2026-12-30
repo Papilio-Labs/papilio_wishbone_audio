@@ -1,0 +1,7 @@
+// papilio_wishbone_audio: audio jack pins of the Papilio RetroCade
+// (mono: papilio_audio_wb drives both outputs with the same sigma-delta stream;
+//  the board has the RC filter and amplifier between these pins and the jack).
+IO_LOC "AUDIO_T" R13;
+IO_PORT "AUDIO_T" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "AUDIO_R1" T14;
+IO_PORT "AUDIO_R1" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
