@@ -50,7 +50,7 @@ ESP32 (SPI, GPIO 1-4) -> WishboneSPI -> pwb_wb_system -> SLOT_CONNECT slot 2 (0x
 | `0x64` | MIX_POKEY_VOL | R/W | 0-255 |
 | `0x65` | MIX_STATUS | RO | bit0 output on, bit1 SID on, bit2 YM on, bit3 POKEY on |
 | `0x66` | MIX_LEVEL | RO | peak-to-peak of the mixed signal over the last 9.7 ms, 0 = silence |
-| `0x67` | MIXCFG | R/W | bit0 unity gain (1) or half gain (0), bits2:1 SID boost x1/x2/x4/x8, bit4 jack on, bit5 PCM on (reset `0x31`) |
+| `0x67` | MIXCFG | R/W | bit0 unity gain (1) or half gain (0), bits2:1 SID boost x1/x2/x4/x8, bit3 DC removal for YM/POKEY, bit4 jack on, bit5 PCM on (reset `0x39`) |
 | `0x70` | ID | RO | `0xA1` |
 | `0x71` | VERSION | RO | `0x02` |
 
@@ -70,6 +70,7 @@ audio stop
 audio gain half            # back to the 0.2 level (unity is the default, twice as loud)
 audio boost 4              # SID swing x4 (its DC level is removed first), the limiter clips what does not fit
 audio out jack             # jack|pcm|both
+audio dc off               # raw unipolar YM2149/POKEY (default on: DC removed, tones centred)
 audio capture sid          # 4096 samples of the SID: CAPTURE/PEAK/AVG/DATA(base64 int16 LE)/END lines
 ```
 

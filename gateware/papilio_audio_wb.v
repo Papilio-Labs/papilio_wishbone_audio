@@ -171,7 +171,7 @@ module papilio_audio_wb (
             mix_vol_sid <= 8'hFF;
             mix_vol_ym  <= 8'hFF;
             mix_vol_pokey <= 8'hFF;
-            mix_cfg     <= 8'h31;
+            mix_cfg     <= 8'h39;
         end else if (sel_mix & wr_strobe & wb_sel_i[0]) begin
             case (wb_adr_i[3:0])
                 4'h0: mix_ctrl    <= wdata;
@@ -179,7 +179,7 @@ module papilio_audio_wb (
                 4'h2: mix_vol_sid <= wdata;
                 4'h3: mix_vol_ym  <= wdata;
                 4'h4: mix_vol_pokey <= wdata;
-                4'h7: mix_cfg     <= wdata & 8'h37;      // bits 3, 6 and 7 are not used
+                4'h7: mix_cfg     <= wdata & 8'h3F;      // bits 6 and 7 are not used
                 default: ;
             endcase
         end
@@ -187,17 +187,20 @@ module papilio_audio_wb (
 
     wire        gain_unity = mix_cfg[0];
     wire [1:0]  sid_boost  = mix_cfg[2:1];
+    wire        dc_remove  = mix_cfg[3];
     wire        jack_on    = mix_cfg[4];
     wire        pcm_on     = mix_cfg[5];
 
     wire [17:0] mixed;
+    wire [17:0] ym_ac, pokey_ac;
     wire        mix_clip;
     papilio_audio_mixer u_mix (
         .clk(clk), .rst(rst),
         .a_in(sid_audio), .b_in(ym_audio), .c_in(pokey_audio),
         .ctrl(mix_ctrl), .master(mix_master),
         .vol_a(mix_vol_sid), .vol_b(mix_vol_ym), .vol_c(mix_vol_pokey),
-        .unity(gain_unity), .a_boost(sid_boost),
+        .unity(gain_unity), .a_boost(sid_boost), .dcrm(dc_remove),
+        .b_ac(ym_ac), .c_ac(pokey_ac),
         .out(mixed), .clip(mix_clip)
     );
 
@@ -236,7 +239,7 @@ module papilio_audio_wb (
     papilio_audio_capture u_cap (
         .clk(clk), .rst(rst),
         .tick(pcm_tick), .n(pcm_n), .mix_avg(mix_avg), .mix_valid(mix_avg_valid), .mix_clip(mix_clip),
-        .sid_in(sid_audio), .ym_in(ym_audio), .pokey_in(pokey_audio),
+        .sid_in(sid_audio), .ym_in(dc_remove ? ym_ac : ym_audio), .pokey_in(dc_remove ? pokey_ac : pokey_audio),
         .reg_adr(wb_adr_i[3:0]),
         .wr(ack_set & sel_cap & wb_we_i), .wdata(wb_dat_i[15:0]), .wsel(wb_sel_i[1:0]),
         .rd(ack_set & sel_cap & ~wb_we_i), .rsel(wb_sel_i),

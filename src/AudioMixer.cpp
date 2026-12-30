@@ -129,6 +129,12 @@ bool AudioMixer::setSidBoost(uint8_t boost) {
     return true;
 }
 
+void AudioMixer::setDcRemoval(bool on) {
+    if (on) _config |= MIXCFG_DC_REMOVE;
+    else    _config &= ~MIXCFG_DC_REMOVE;
+    writeReg(MIXER_REG_MIXCFG, _config);
+}
+
 void AudioMixer::setOutputs(bool jack, bool pcm) {
     _config &= ~(MIXCFG_JACK_ON | MIXCFG_PCM_ON);
     if (jack) _config |= MIXCFG_JACK_ON;

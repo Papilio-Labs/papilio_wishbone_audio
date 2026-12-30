@@ -88,7 +88,7 @@ static void runTests() {
 
   mixer.begin();
   check("mixer control", mixer.readReg(MIXER_REG_CONTROL), 0x0F);
-  check("mixer config (unity gain, jack and PCM on)", mixer.getConfig(), 0x31);
+  check("mixer config (unity gain, DC removal, jack and PCM on)", mixer.getConfig(), 0x39);
   mixer.setMasterVolume(200);
   check("mixer master readback", mixer.readReg(MIXER_REG_MASTER_VOL), 200);
   mixer.setMasterVolume(255);

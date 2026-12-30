@@ -18,8 +18,15 @@
 // about 16 Hz, always running so it is settled) and boosts the rest around mid-scale:
 //   a_scaled = mid*vol>>g + ((a - dc) * vol >> g) << boost
 // At x1 the SID passes unchanged, DC included (as in version 1). After a change of the
-// SID volume or a new note the offset takes about 30 ms to settle. The YM2149 and POKEY
-// cores are unipolar (silence is 0) and are not boosted.
+// SID volume or a new note the offset takes about 30 ms to settle.
+//
+// DC removal for the YM2149 and POKEY (dcrm = 1). Their cores are unipolar (silence is 0, a tone
+// swings between 0 and a positive peak), so with dcrm = 0 they are added as they are (the
+// behaviour of version 1). With dcrm = 1 each has its own DC tracker (the same leaky integrator
+// as the SID's) and only the swing around it is mixed: (b - dc) * vol >> g, signed, no mid-scale
+// of its own. A silent chip adds nothing and a tone is centred on zero, so the mix has headroom
+// on both sides. b_ac / c_ac are the same signals as 18-bit values around mid-scale (for the
+// capture buffer). The YM2149 and POKEY are not boosted.
 //
 // ctrl[0] enables the whole mixer, ctrl[1] / ctrl[2] / ctrl[3] enable input A / B / C
 // and ctrl[7] mutes. Muted or disabled output is the mid-scale value (silence on an
@@ -41,6 +48,9 @@ module papilio_audio_mixer (
     input  wire [7:0]  vol_c,
     input  wire        unity,              // 1: unity gain (>>8), 0: half gain (>>9)
     input  wire [1:0]  a_boost,            // SID boost: x1, x2, x4, x8
+    input  wire        dcrm,               // 1: remove the DC of the YM2149 and the POKEY
+    output wire [17:0] b_ac,               // YM2149 around mid-scale (DC removed)
+    output wire [17:0] c_ac,               // POKEY around mid-scale (DC removed)
     output reg  [17:0] out,
     output reg         clip                // limiter active
 );
@@ -67,15 +77,35 @@ module papilio_audio_mixer (
     wire        [26:0] a_mid = unity ? {vol_a, 9'b0} : {1'b0, vol_a, 8'b0};   // 2^17 * vol >> g
     wire signed [27:0] a_tot = ctrl[1] ? ($signed({1'b0, a_mid}) + a_bs) : 28'sd0;
 
-    // YM2149 and POKEY: unsigned, unboosted.
-    wire [17:0] b = ctrl[2] ? b_in : 18'd0;
-    wire [17:0] c = ctrl[3] ? c_in : 18'd0;
-    wire [25:0] b_scaled = b * vol_b;                         // 18 + 8 bits
-    wire [25:0] c_scaled = c * vol_c;
-    wire [17:0] b_g = unity ? b_scaled[25:8] : {1'b0, b_scaled[25:9]};
-    wire [17:0] c_g = unity ? c_scaled[25:8] : {1'b0, c_scaled[25:9]};
+    // YM2149 and POKEY: unsigned, unboosted. Silence is 0, so the tracker starts at 0.
+    reg [35:0] b_dc_acc, c_dc_acc;
+    wire [17:0] b_dc = b_dc_acc[35:18];
+    wire [17:0] c_dc = c_dc_acc[35:18];
+    always @(posedge clk) begin
+        if (rst) begin
+            b_dc_acc <= 36'd0;
+            c_dc_acc <= 36'd0;
+        end else begin
+            b_dc_acc <= b_dc_acc + {18'b0, b_in} - {18'b0, b_dc};
+            c_dc_acc <= c_dc_acc + {18'b0, c_in} - {18'b0, c_dc};
+        end
+    end
+    // the chip around mid-scale, limited to the 18-bit range (for the capture buffer)
+    wire signed [19:0] b_mid = $signed({2'b0, b_in}) - $signed({2'b0, b_dc}) + 20'sd131072;
+    wire signed [19:0] c_mid = $signed({2'b0, c_in}) - $signed({2'b0, c_dc}) + 20'sd131072;
+    assign b_ac = (b_mid > 20'sd262143) ? 18'h3FFFF : (b_mid < 20'sd0) ? 18'd0 : b_mid[17:0];
+    assign c_ac = (c_mid > 20'sd262143) ? 18'h3FFFF : (c_mid < 20'sd0) ? 18'd0 : c_mid[17:0];
 
-    wire signed [27:0] sum = a_tot + $signed({10'b0, b_g}) + $signed({10'b0, c_g});
+    // One multiplier per chip. dcrm = 0: the raw unsigned value (as in version 1);
+    // dcrm = 1: the swing around the chip's DC level, signed.
+    wire signed [18:0] b_x  = !ctrl[2] ? 19'sd0 : dcrm ? ($signed({1'b0, b_in}) - $signed({1'b0, b_dc})) : $signed({1'b0, b_in});
+    wire signed [18:0] c_x  = !ctrl[3] ? 19'sd0 : dcrm ? ($signed({1'b0, c_in}) - $signed({1'b0, c_dc})) : $signed({1'b0, c_in});
+    wire signed [27:0] b_p  = b_x * $signed({1'b0, vol_b});
+    wire signed [27:0] c_p  = c_x * $signed({1'b0, vol_c});
+    wire signed [27:0] b_t  = unity ? (b_p >>> 8) : (b_p >>> 9);
+    wire signed [27:0] c_t  = unity ? (c_p >>> 8) : (c_p >>> 9);
+
+    wire signed [27:0] sum = a_tot + b_t + c_t;
     wire        over    = (sum > 28'sd262143);
     wire        under   = (sum < 28'sd0);
     wire [17:0] limited = over ? 18'h3FFFF : under ? 18'd0 : sum[17:0];

@@ -62,6 +62,7 @@ private:
     static void handleGain(int argc, char** argv);
     static void handleBoost(int argc, char** argv);
     static void handleOut(int argc, char** argv);
+    static void handleDc(int argc, char** argv);
     static void handleCapture(int argc, char** argv);
     static void handleCapArm(int argc, char** argv);
     static void handleCapStatus(int argc, char** argv);

@@ -10,6 +10,8 @@ module tb_papilio_audio_mixer;
     wire        clip;
     reg         unity = 0;
     reg  [1:0]  boost = 0;
+    reg         dcrm = 0;
+    wire [17:0] b_ac, c_ac;
     integer errors = 0;
 
     // Watchdog: a hung testbench ends as a failure instead of running forever.
@@ -20,7 +22,7 @@ module tb_papilio_audio_mixer;
     end
 
     papilio_audio_mixer dut (.clk(clk), .rst(rst), .a_in(a), .b_in(b), .c_in(c), .ctrl(ctrl),
-                             .master(master), .vol_a(va), .vol_b(vb), .vol_c(vc), .unity(unity), .a_boost(boost), .out(out), .clip(clip));
+                             .master(master), .vol_a(va), .vol_b(vb), .vol_c(vc), .unity(unity), .a_boost(boost), .dcrm(dcrm), .b_ac(b_ac), .c_ac(c_ac), .out(out), .clip(clip));
 
     task check(input [511:0] name, input [17:0] got, input [17:0] want, input [17:0] tol);
         reg [17:0] d;
@@ -144,6 +146,32 @@ module tb_papilio_audio_mixer;
         check("x1 passes the SID DC level unchanged (negative swing about mid-scale)", out, (130560 + ((31000 - 131072)*255/256)) * 255/256, 6);
         rst = 1; repeat (2) @(posedge clk); rst = 0;
         ctrl = 8'h0F; unity = 0; boost = 0;
+
+        // DC removal for the YM2149 and the POKEY (dcrm = 1): the chip's own DC level is tracked and
+        // only the swing is mixed, so a chip that sits on a DC level adds nothing and a square wave
+        // about it comes out centred on mid-scale.
+        rst = 1; repeat (2) @(posedge clk); rst = 0;
+        dcrm = 1; unity = 1; boost = 2'd0; ctrl = 8'h0F; a = 18'd131072; b = 18'd40000; c = 18'd30000;
+        repeat (3000000) @(posedge clk);                              // 11 time constants
+        check("dcrm: YM and POKEY at a constant level: silent mix", out, 130560 * 255 / 256, 400);
+        check("dcrm: YM around mid-scale at its DC level", b_ac, 131072, 400);
+        check("dcrm: POKEY around mid-scale at its DC level", c_ac, 131072, 400);
+        b = 18'd44000; repeat (3) @(posedge clk);
+        check("dcrm: YM +4000 above its DC level (unity)", out, (130560 + 4000*255/256) * 255/256, 400);
+        check("dcrm: YM around mid-scale, +4000", b_ac, 131072 + 4000, 400);
+        b = 18'd36000; c = 18'd34000; repeat (3) @(posedge clk);
+        check("dcrm: YM -4000, POKEY +4000 cancel", out, 130560 * 255 / 256, 400);
+        b = 18'd0; c = 18'd0; repeat (3) @(posedge clk);
+        check("dcrm: both chips switched to 0 swing down by their DC (unity)", out, (130560 - (40000 + 30000)*255/256) * 255/256, 400);
+        // volume of the chip scales the swing
+        b = 18'd44000; c = 18'd30000; vb = 8'h80; repeat (3) @(posedge clk);
+        check("dcrm: YM volume 128 halves the swing", out, (130560 + 4000*128/256) * 255/256, 400);
+        vb = 8'hFF;
+        // half gain
+        unity = 0; repeat (3) @(posedge clk);
+        check("dcrm: half gain halves the swing", out, (65280 + 4000*255/256/2) * 255/256, 400);
+        dcrm = 0; unity = 0; ctrl = 8'h0F;
+        rst = 1; repeat (2) @(posedge clk); rst = 0;
 
         dac_density(18'h00000, 0);
         dac_density(18'h10000, 250);

@@ -47,6 +47,7 @@ void PapilioAudioOS::registerCommands() {
     static const PapilioArgSpec gainArg[]   = {{"mode", PAPILIO_ARG_STRING, true, "unity (the default) | half (the level of library 0.2)"}};
     static const PapilioArgSpec boostArg[]  = {{"factor", PAPILIO_ARG_INT, true, "SID boost 1, 2, 4 or 8"}};
     static const PapilioArgSpec outArg[]    = {{"which", PAPILIO_ARG_STRING, true, "jack | pcm | both"}};
+    static const PapilioArgSpec dcArg[]     = {{"mode", PAPILIO_ARG_STRING, true, "on | off"}};
     static const PapilioArgSpec capReadArgs[] = {
         {"offset", PAPILIO_ARG_INT, true, "First sample, 0-4095"},
         {"count", PAPILIO_ARG_INT, true, "Samples, 1-400 (machine mode replies hold 1200 bytes)"},
@@ -68,6 +69,7 @@ void PapilioAudioOS::registerCommands() {
     PapilioOS.registerCommand("audio", "gain",     handleGain,     "Set the output gain: audio gain unity", gainArg, 1, false);
     PapilioOS.registerCommand("audio", "boost",    handleBoost,    "Boost the SID swing x1, x2, x4 or x8: audio boost 4", boostArg, 1, false);
     PapilioOS.registerCommand("audio", "out",      handleOut,      "Choose the outputs: audio out both", outArg, 1, false);
+    PapilioOS.registerCommand("audio", "dc",       handleDc,       "Remove the DC of the YM2149 and POKEY: audio dc on", dcArg, 1, false);
     PapilioOS.registerCommand("audio", "capture",  handleCapture,  "Record up to 4096 samples and print them as base64 with peak and average: audio capture sid", captureArgs, 3, false);
     PapilioOS.registerCommand("audio", "caparm",   handleCapArm,   "Arm a capture and return at once (for tools): audio caparm sid 4096", captureArgs, 3, false);
     PapilioOS.registerCommand("audio", "capstatus", handleCapStatus, "State, peak, average and clip of the capture", nullptr, 0, true);
@@ -114,6 +116,7 @@ void PapilioAudioOS::handleHelp(int argc, char** argv) {
     PapilioOS.out().println("  audio gain <unity|half>              - Output gain (unity = twice the 0.2 level)");
     PapilioOS.out().println("  audio boost <1|2|4|8>                - Boost the SID swing (the limiter clips a loud mix)");
     PapilioOS.out().println("  audio out <jack|pcm|both>            - Which outputs are on");
+    PapilioOS.out().println("  audio dc <on|off>                    - Remove the DC of the YM2149 and POKEY (default on)");
     PapilioOS.out().println("  audio capture [mix|sid|ym|pokey] [length] [threshold] - Record up to 4096 samples (48 kHz), print base64");
     PapilioOS.out().println("  audio caparm | capstatus | capread <offset> <count> - the same in steps (tools: 1200-byte replies)");
     PapilioOS.out().println("\nMIDI note 60 is middle C, 69 is A4 (440 Hz).");
@@ -140,9 +143,10 @@ void PapilioAudioOS::handleStatus(int argc, char** argv) {
                            mx->readReg(MIXER_REG_MASTER_VOL), mx->readReg(MIXER_REG_CH1_VOL),
                            mx->readReg(MIXER_REG_CH2_VOL), mx->readReg(MIXER_REG_CH3_VOL));
     uint8_t cfg = mx->getConfig();
-    PapilioOS.out().printf("  Gain %s, SID boost x%u, jack %s, PCM %s, level %u, gateware version %u\n",
+    PapilioOS.out().printf("  Gain %s, SID boost x%u, YM/POKEY DC removal %s, jack %s, PCM %s, level %u, gateware version %u\n",
                            (cfg & MIXCFG_UNITY_GAIN) ? "unity" : "half",
                            1u << ((cfg & MIXCFG_BOOST_MASK) >> MIXCFG_BOOST_SHIFT),
+                           (cfg & MIXCFG_DC_REMOVE) ? "on" : "off",
                            (cfg & MIXCFG_JACK_ON) ? "on" : "off", (cfg & MIXCFG_PCM_ON) ? "on" : "off",
                            mx->level(), wishboneRead8(base + PAPILIO_AUDIO_ID_OFFSET + 1));
 }
@@ -335,6 +339,23 @@ void PapilioAudioOS::handleBoost(int argc, char** argv) {
     PapilioOS.out().printf("SID boost x%ld\n", factor);
 }
 
+void PapilioAudioOS::handleDc(int argc, char** argv) {
+    if (!_instance || !_instance->_mixer) {
+        PapilioOS.out().println("Error: audio not initialized");
+        return;
+    }
+    _instance->ensureReady();
+    bool on;
+    if (argc >= 2 && strcmp(argv[1], "on") == 0)       on = true;
+    else if (argc >= 2 && strcmp(argv[1], "off") == 0) on = false;
+    else {
+        PapilioOS.out().println("Usage: audio dc <on|off>");
+        return;
+    }
+    _instance->_mixer->setDcRemoval(on);
+    PapilioOS.out().printf("YM2149/POKEY DC removal %s\n", on ? "on" : "off");
+}
+
 void PapilioAudioOS::handleOut(int argc, char** argv) {
     if (!_instance || !_instance->_mixer) {
         PapilioOS.out().println("Error: audio not initialized");
@@ -481,7 +502,8 @@ void PapilioAudioOS::handleCapArm(int argc, char** argv) {
 }
 
 // audio capstatus
-//   CAPSTATUS state=<idle|armed|capturing|done> source=<s> samples=<n> clip=<0|1> peak=<n> avg=<n>
+//   CAPSTATUS state=<idle|armed|capturing|done> source=<s> samples=<n> clip=<0|1> peak=<n> avg=<n> dc=<0|1>
+// dc=1: the DC of the YM2149 and POKEY is removed (MIXCFG bit3), so their captures are centred
 // peak and clip are read once when the state is done and kept until the next caparm (reading the
 // peak register clears it). Before that peak is -1. AVG is the mean |sample| of the last 4096 samples.
 void PapilioAudioOS::handleCapStatus(int argc, char** argv) {
@@ -503,8 +525,9 @@ void PapilioAudioOS::handleCapStatus(int argc, char** argv) {
         }
         peak = gCapPeak;
     }
-    PapilioOS.out().printf("CAPSTATUS state=%s source=%s samples=%u clip=%d peak=%ld avg=%u\n", state, gCapSource,
-                           mx->captureLength(), gCapClip ? 1 : 0, peak, mx->average());
+    PapilioOS.out().printf("CAPSTATUS state=%s source=%s samples=%u clip=%d peak=%ld avg=%u dc=%d\n", state, gCapSource,
+                           mx->captureLength(), gCapClip ? 1 : 0, peak, mx->average(),
+                           (mx->getConfig() & MIXCFG_DC_REMOVE) ? 1 : 0);
 }
 
 // audio capread <offset> <count>   (count 1-400: the reply of machine mode holds 1200 bytes)
