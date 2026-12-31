@@ -3,7 +3,7 @@
  * @brief YM2149 (AY-3-8910) sound chip emulation implementation
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #include "YM2149.h"

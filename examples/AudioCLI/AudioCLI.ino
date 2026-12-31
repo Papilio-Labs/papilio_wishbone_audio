@@ -19,7 +19,7 @@
  * CLI commands: audio help | status | sid <note|off> [wave] | ym <note|off> |
  *               pokey <divider|off> | volume <0-255> | mute [0|1] | stop | tutorial
  *
- * License: GPL-3.0
+ * License: MIT
  */
 
 #include <Arduino.h>

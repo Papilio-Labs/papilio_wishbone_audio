@@ -7,7 +7,7 @@
  *
  * Call wishboneInit() (from papilio_wishbone_bus) before begin() of any chip.
  *
- * @license GPL-3.0
+ * @license MIT
  */
 
 #ifndef PAPILIO_AUDIO_H

@@ -17,7 +17,7 @@ Tools are looked up on PATH, then in the OSS CAD Suite (OSS_CAD_SUITE or C:/oss-
 then GHDL in the winget folder.
 
 Usage:  python run_all_sims.py [--allow-skip] [--keep] [--only mixer|pcm|capture|system]
-License: GPL-3.0
+License: MIT
 """
 import os
 import re

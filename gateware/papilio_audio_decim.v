@@ -6,7 +6,7 @@
 // `valid` is a one-clock strobe, `avg` holds until the next window. A constant input
 // gives exactly that constant. The divider is serial so the block needs no multiplier.
 //
-// License: GPL-3.0 (see library.json)
+// License: MIT (see library.json)
 
 module papilio_audio_decim (
     input  wire        clk,

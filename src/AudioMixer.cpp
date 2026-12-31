@@ -3,7 +3,7 @@
  * @brief Audio mixer implementation
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #include "AudioMixer.h"

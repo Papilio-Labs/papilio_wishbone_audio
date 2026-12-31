@@ -11,7 +11,7 @@
  * - Alvaro Lopes - ZPUino adaptation
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #ifndef SID_PLAYER_H

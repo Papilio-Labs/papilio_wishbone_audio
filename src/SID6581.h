@@ -13,7 +13,7 @@
  * - Multi-mode resonant filter
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #ifndef SID6581_H

@@ -6,7 +6,7 @@
  * Format: 16 bytes per frame (14 YM registers + 2 padding), plays at 50Hz
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #ifndef YM_PLAYER_H

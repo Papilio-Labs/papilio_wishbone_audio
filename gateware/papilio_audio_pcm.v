@@ -17,7 +17,7 @@
 // The window timing (tick, n) and the mix average are also outputs, so the capture block
 // can run a second decimator in step with this one.
 //
-// License: GPL-3.0 (see library.json)
+// License: MIT (see library.json)
 
 module papilio_audio_pcm (
     input  wire        clk,                 // 27 MHz

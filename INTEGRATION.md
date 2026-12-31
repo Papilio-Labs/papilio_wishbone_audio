@@ -136,4 +136,4 @@ The bus clock must be 27 MHz.
 
 ## License
 
-GPL-3.0. See the licence notes in [gateware/README.md](gateware/README.md#licences).
+MIT. See the licence notes in [gateware/README.md](gateware/README.md#licences).

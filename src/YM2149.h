@@ -13,7 +13,7 @@
  * - Mixer control
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #ifndef YM2149_H
