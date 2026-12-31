@@ -35,7 +35,7 @@
 // AC-coupled output). The output is registered. `clip` is high for the clocks where the
 // limiter changed the sum.
 //
-// License: GPL-3.0 (see library.json)
+// License: MIT (see library.json)
 
 module papilio_audio_mixer (
     input  wire        clk,

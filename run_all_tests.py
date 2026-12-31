@@ -10,7 +10,7 @@ Usage:
     python run_all_tests.py --sim-only
 
 Author: Papilio Labs
-License: GPL-3.0
+License: MIT
 """
 
 import sys

@@ -43,7 +43,7 @@
 // The bus clock must be 27 MHz (the RetroCade clock). The SID core needs a 1 MHz
 // clock, made here by dividing the bus clock by 27.
 //
-// License: GPL-3.0 (see library.json). The SID cores carry their own notices.
+// License: MIT (see library.json). The SID cores carry their own notices.
 
 module papilio_audio_wb (
     input  wire        clk,

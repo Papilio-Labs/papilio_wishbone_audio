@@ -158,7 +158,7 @@ python run_all_tests.py --sim-only
 
 ## Licence
 
-GPL-3.0 for the library. The sound chip cores keep their own notices (see [gateware/README.md](gateware/README.md#licences)): the SID VHDL is open source (Jan Derogee, filters by Alvaro Lopes under the FreeBSD licence), the YM2149 and POKEY are MikeJ's models (BSD-style licence).
+MIT for the library (see [LICENSE](LICENSE)). The SID, YM2149 and POKEY gateware files keep their own terms and are not relicensed: they carry the notices from their authors (details in [gateware/README.md](gateware/README.md#licences)): the SID VHDL is open source (Jan Derogee, filters by Alvaro Lopes under the FreeBSD licence), the YM2149 and POKEY are MikeJ's models (BSD-style licence).
 
 The tune in `examples/sid_player/sidtune_Layla_Mix.h` ("Layla Mix", Edwin van Santen, 1988) is a ripped C64 tune, and its redistribution terms are not established. It stays in the repository for the `sid_player` example until that is settled; replace it with a tune you may redistribute if you build on this library.
 

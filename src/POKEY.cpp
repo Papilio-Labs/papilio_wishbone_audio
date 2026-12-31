@@ -3,7 +3,7 @@
  * @brief POKEY (Atari) sound chip emulation implementation
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #include "POKEY.h"

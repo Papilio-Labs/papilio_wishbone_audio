@@ -166,6 +166,6 @@ The SID VHDL is open source. This is what is known about each file:
 | `sid_filters.vhd` | (C) Alvaro Lopes (alvieboy), FreeBSD licence. The header is the one published in `alvieboy/ZPUino-HDL`; the code is byte for byte the published code. (An older copy of this file circulated with only an "All Rights Reserved" line; the author has since released it under the FreeBSD licence.) |
 | `wb_ym2149_simple.vhd` | derived from the YM2149 model by MikeJ (fpgaarcade.com), copyright 2005, BSD-style licence; the notice is at the top of the file. |
 | `wb_pokey_simple.vhd` | derived from the POKEY model in MikeJ's Asteroids Deluxe design (copyright May 2004, BSD-style licence, notice at the top of the file). Papilio Labs removed the ZPUino packages and the packed Wishbone vectors and changed the clock divider; the sound model is unchanged. |
-| `wb_sid6581_simple.vhd`, `papilio_audio_*.v` | Papilio Labs, GPL-3.0 like the rest of this library. |
+| `wb_sid6581_simple.vhd`, `papilio_audio_*.v` | Papilio Labs, MIT like the rest of this library. |
 
 The Derogee terms are not a standard licence text. They ask for open-source use and for changes to be published, which this repository does.

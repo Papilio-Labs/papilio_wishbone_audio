@@ -7,7 +7,7 @@
 // Sample 0 gives an all-zero stream, the maximum sample an almost all-one stream
 // and the mid value a 50 % stream.
 //
-// License: GPL-3.0 (see library.json)
+// License: MIT (see library.json)
 
 module papilio_audio_dac #(
     parameter BITS = 18

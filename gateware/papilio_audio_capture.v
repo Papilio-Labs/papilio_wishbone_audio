@@ -33,7 +33,7 @@
 // was below it (the first sample after ARM counts as coming from below). That sample is
 // stored as sample 0. PEAK and AVG run all the time on the selected source.
 //
-// License: GPL-3.0 (see library.json)
+// License: MIT (see library.json)
 
 module papilio_audio_capture (
     input  wire        clk,

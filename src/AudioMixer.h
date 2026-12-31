@@ -8,7 +8,7 @@
  * the audio capture buffer, which lets software look at the audio without a speaker.
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #ifndef AUDIO_MIXER_H

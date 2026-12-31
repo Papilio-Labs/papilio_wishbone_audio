@@ -15,7 +15,7 @@
  * - Polynomial counter noise generation
  * 
  * @author GadgetFactory
- * @license GPL-3.0
+ * @license MIT
  */
 
 #ifndef POKEY_H
