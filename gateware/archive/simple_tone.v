@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // simple_tone.v
 // Simple tone generator for audio output testing
 // Generates a ~440Hz square wave (A4 note) from 27MHz clock

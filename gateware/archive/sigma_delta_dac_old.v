@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // sigma_delta_dac.v
 // Simple Sigma-Delta DAC for audio output
 // Converts N-bit digital audio to 1-bit PWM output
