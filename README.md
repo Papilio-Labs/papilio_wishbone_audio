@@ -111,6 +111,7 @@ The same commands are what an AI assistant calls through the Papilio Loader MCP 
 |---------|-------|
 | `AudioCLI` | API and command line together (start here) |
 | `sid_demo`, `ym2149_demo`, `pokey_demo` | one chip each |
+| `HdmiChips` | the three chips over HDMI and the audio jack, with its FPGA design (`fpga/`). Needs `papilio_wishbone_hdmi` 0.3.1 and platform-gowin 1.4.0 or later |
 | `sid_player`, `sid_player_fs` | `.sid` playback from memory or from LittleFS |
 | `ym_player_demo` | `.ymd` playback from LittleFS |
 

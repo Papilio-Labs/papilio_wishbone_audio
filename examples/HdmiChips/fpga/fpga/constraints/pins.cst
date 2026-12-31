@@ -1,0 +1,29 @@
+// Papilio RetroCade pins for the HdmiChips design: SPI bridge (GPIO 1-4, never 10-13), HDMI and the audio jack.
+// All pins are in this one file: the Gowin tools read only one .cst file of a project.
+
+IO_LOC "AUDIO_T" R13;
+IO_PORT "AUDIO_T" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "AUDIO_R1" T14;
+IO_PORT "AUDIO_R1" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "clk_27mhz" H11;
+IO_PORT "clk_27mhz" PULL_MODE=UP IO_TYPE=LVCMOS33;
+IO_LOC "spi_sclk" A9;
+IO_PORT "spi_sclk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "spi_mosi" L12;
+IO_PORT "spi_mosi" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "spi_miso" F10;
+IO_PORT "spi_miso" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "spi_cs_n" J11;
+IO_PORT "spi_cs_n" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "O_tmds_clk_p" P6;
+IO_LOC "O_tmds_clk_n" T6;
+IO_PORT "O_tmds_clk_p" IO_TYPE=LVCMOS33D DRIVE=4;
+IO_LOC "O_tmds_data_p[0]" P8;
+IO_LOC "O_tmds_data_n[0]" T8;
+IO_PORT "O_tmds_data_p[0]" IO_TYPE=LVCMOS33D DRIVE=4;
+IO_LOC "O_tmds_data_p[1]" T11;
+IO_LOC "O_tmds_data_n[1]" P11;
+IO_PORT "O_tmds_data_p[1]" IO_TYPE=LVCMOS33D DRIVE=4;
+IO_LOC "O_tmds_data_p[2]" R11;
+IO_LOC "O_tmds_data_n[2]" T12;
+IO_PORT "O_tmds_data_p[2]" IO_TYPE=LVCMOS33D DRIVE=4;
