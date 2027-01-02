@@ -22,7 +22,8 @@ module top (
         ,`PWB_EXT_PORTS
     );
 
-    `SLOT_CONNECT(0, wb_register_block, slot0_regs));
+    `SLOT_CONNECT(0, wb_register_block, slot0_regs)
+    );
     `SLOT_CONNECT(2, papilio_audio_wb, slot2_audio),
         .AUDIO_T(AUDIO_T),
         .AUDIO_R1(AUDIO_R1)

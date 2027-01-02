@@ -209,6 +209,13 @@ module tb_papilio_audio_wb;
         // The base address of the slot does not matter: address 0x0200 + offset works the same
         expect8("ID via slot 2",  16'h0270, 8'hA1);
 
+        // --- silence at the reset volumes (master 255, all volumes 255) is 0 in the PCM port
+        // (0.3.0: -255 counts)
+        measure_pcm(3);
+        if (pcm_n < 100 || pcm_min !== 0 || pcm_max !== 0) begin
+            $display("FAIL PCM silence at master 255: %0d samples, range %0d..%0d, want 0..0", pcm_n, pcm_min, pcm_max); errors = errors + 1; end
+        else $display("ok   PCM silence at master 255 is 0 (%0d samples)", pcm_n);
+
         // --- SID: sawtooth, voice 1, A4 (440 Hz = 7382 = 0x1CD6 at 1 MHz)
         // A real driver clears every SID register first (the filter registers have no
         // reset value in the core, so they stay unknown in simulation until written).
@@ -254,7 +261,7 @@ module tb_papilio_audio_wb;
         wb_write(16'h0067, 8'h37);            // unity, boost x8: the limiter clips, never wraps
         measure(3, 12);
         $display("unity, boost x8: range %0d..%0d", vmin, vmax);
-        if (vmax > 18'h3FFFF * 255 / 256 + 2 || vmin > vmax) begin $display("FAIL mixer output wrapped"); errors = errors + 1; end
+        if (vmax > 131072 + 131071 * 255 / 256 + 2 || vmin > vmax) begin $display("FAIL mixer output wrapped"); errors = errors + 1; end
         wb_read(16'h0231);
         if (!rdata[3]) begin $display("FAIL CLIP status bit not set after a clipping mix"); errors = errors + 1; end
         else $display("ok   CAP_STATUS CLIP bit set by the limiter");

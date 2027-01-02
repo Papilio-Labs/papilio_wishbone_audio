@@ -4,7 +4,14 @@
 // produce). Each input is scaled by its own 8-bit volume (255 = full), the three are
 // added, the sum is limited to 18 bits and scaled by the 8-bit master volume:
 //
-//   out = clip(a*vol_a>>g + b*vol_b>>g + c*vol_c>>g) * master >> 8
+//   mix = clip(MID + (a-mid)*vol_a>>g + b*vol_b>>g + c*vol_c>>g)
+//   out = MID + (mix - MID) * master >> 8
+//
+// MID (mid-scale, 2^17) is a constant that belongs to no chip: it does not depend on the SID
+// volume, on which chips are enabled or on the gain, and the master volume scales the
+// swing around it. So silence is exactly MID (0 in the PCM port) at any master volume.
+// (0.3.0 carried MID in the SID term, scaled by the SID volume, and scaled it by the master
+// volume as well, so silence was 0.8% low at full volume and moved with the volumes.)
 //
 // g is the gain shift: unity = 1 gives g = 8 (each chip at full weight), unity = 0 gives
 // g = 9 (each chip at half weight, the 0.2 behaviour). The limiter clips the sum to
@@ -78,8 +85,8 @@ module papilio_audio_mixer (
     wire signed [27:0] a_p   = a_d * a_vol;
     wire signed [27:0] a_sh  = unity ? (a_p >>> 8) : (a_p >>> 9);
     wire signed [27:0] a_bs  = a_sh <<< a_boost;
-    wire        [26:0] a_mid = unity ? {vol_a, 9'b0} : {1'b0, vol_a, 8'b0};   // 2^17 * vol >> g
-    wire signed [27:0] a_tot = ctrl[1] ? ($signed({1'b0, a_mid}) + a_bs) : 28'sd0;
+    // MID is added once, in the limiter stage. The SID term is its swing only.
+    wire signed [27:0] a_tot = ctrl[1] ? a_bs : 28'sd0;
 
     // YM2149 and POKEY: unsigned, unboosted. Silence is 0, so the tracker starts at 0.
     reg [35:0] b_dc_acc, c_dc_acc;
@@ -114,26 +121,28 @@ module papilio_audio_mixer (
     // Three pipeline stages keep the 27 MHz path short: the three weighted terms, the sum with the
     // limiter, and the master volume. The output is three clocks behind the inputs.
     reg signed [27:0] a_r, b_r, c_r;
-    reg        [17:0] lim_r;
+    reg signed [17:0] lim_r;                                  // limited mix minus MID
     reg               clip_r, on_r, on_r2;
-    wire signed [27:0] sum = a_r + b_r + c_r;
+    wire signed [27:0] sum = a_r + b_r + c_r + 28'sd131072;   // + MID
     wire        over    = (sum > 28'sd262143);
     wire        under   = (sum < 28'sd0);
     wire [17:0] limited = over ? 18'h3FFFF : under ? 18'd0 : sum[17:0];
-    wire [25:0] mastered = lim_r * master;                    // 18 + 8 bits
+    wire signed [17:0] limited_ac = {~limited[17], limited[16:0]};   // limited - MID
+    wire signed [26:0] mastered = lim_r * $signed({1'b0, master});   // 18 + 9 bits, signed
+    wire signed [18:0] swing    = mastered >>> 8;                    // -130560 .. 130559
 
     always @(posedge clk) begin
         if (rst) begin
             a_r <= 28'sd0; b_r <= 28'sd0; c_r <= 28'sd0;
-            lim_r <= MID; clip_r <= 1'b0; on_r <= 1'b0; on_r2 <= 1'b0;
+            lim_r <= 18'sd0; clip_r <= 1'b0; on_r <= 1'b0; on_r2 <= 1'b0;
             out  <= MID;
             clip <= 1'b0;
         end else begin
             a_r <= a_tot; b_r <= b_t; c_r <= c_t;
-            lim_r <= limited; clip_r <= over | under; on_r <= on;
+            lim_r <= limited_ac; clip_r <= over | under; on_r <= on;
             on_r2 <= on_r;
             clip <= on_r2 & clip_r;
-            if (on_r2) out <= mastered[25:8];
+            if (on_r2) out <= {~swing[17], swing[16:0]};   // MID + swing
             else      out <= MID;
         end
     end

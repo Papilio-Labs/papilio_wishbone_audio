@@ -56,7 +56,8 @@ static void checkLevel(const char* what, bool wantSound) {
 static int16_t capBuf[1024];
 
 // Record 1024 samples (21 ms) of `src`, check the swing and the pitch (rising crossings of the mean).
-// wantHz = 0 means the capture must be silent (all samples equal).
+// wantHz = 0 means the capture must be silent (all samples equal); wantHz = -1 means it must be
+// at zero (silence is 0 at any master volume since library 0.3.1; +-2 counts of SID tracker residue).
 static void checkCapture(const char* what, AudioCaptureSource src, int wantHz) {
   mixer.captureArm(src, false, 0, 1024);
   mixer.peak();                                   // clear the peak after the arm: until the source switch is done PEAK still
@@ -77,6 +78,7 @@ static void checkCapture(const char* what, AudioCaptureSource src, int wantHz) {
   float hz = (crossings >= 3) ? (float)(crossings - 1) * 48000.0f / (float)(last - first) : 0.0f;
   bool ok;
   if (wantHz == 0) ok = done && n == 1024 && lo == hi;
+  else if (wantHz < 0) ok = done && n == 1024 && lo >= -2 && hi <= 2;
   else ok = done && n == 1024 && (hi - lo) > 1000 && hz > wantHz * 0.93f && hz < wantHz * 1.07f;
   if (ok) gPass++; else gFail++;
   Serial.printf("[%s] %s: %u samples, range %d..%d, %d crossings, %.1f Hz (want %d), peak %u\n",
@@ -153,6 +155,21 @@ static void runTests() {
   checkLevel("unmuted", true);
   sid.V1.setGate(false);
   sid.setVolume(0);
+
+  // Silence is 0 at any master volume, with the SID on or off (0.3.0: -256 at master 255, the
+  // mid-scale moved with the master volume and vanished when the SID was off).
+  Serial.println("TONE:SILENCE_OFFSET");
+  mixer.setMasterVolume(255);
+  delay(300);                                 // the DC trackers settle
+  checkCapture("capture silence at master 255 is 0", CAP_SOURCE_MIX, -1);
+  mixer.setMasterVolume(128);
+  delay(100);
+  checkCapture("capture silence at master 128 is 0", CAP_SOURCE_MIX, -1);
+  mixer.setMasterVolume(255);
+  mixer.enableSID(false);
+  delay(100);
+  checkCapture("capture silence with the SID off is 0", CAP_SOURCE_MIX, -1);
+  mixer.enableSID(true);
 
   Serial.printf("RESULT: %s (%lu passed, %lu failed)\n", gFail == 0 ? "PASS" : "FAIL", (unsigned long)gPass, (unsigned long)gFail);
 }
